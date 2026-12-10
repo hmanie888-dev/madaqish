@@ -2889,3 +2889,380 @@ body {
     font-size: 0.82rem;
   }
 }
+
+
+/* ==========================================================================
+   ULTRA-COMPACT MOBILE POLISH (<= 768px & <= 640px)
+   Shrinks menus, headers, drawers, ranking board & power dock for easy phone play
+   ========================================================================== */
+@media (max-width: 768px) {
+  /* Compact Auth / Main Menu / Settings Card */
+  .overlay-screen {
+    padding: 10px;
+  }
+
+  .auth-card, .hub-card {
+    padding: 14px 12px;
+    border-radius: 14px;
+    max-height: 94dvh;
+  }
+
+  .auth-card h2 {
+    font-size: 1.25rem;
+    margin-bottom: 3px;
+  }
+
+  .auth-sub {
+    font-size: 0.76rem;
+    margin-bottom: 8px;
+  }
+
+  .menu-view {
+    gap: 7px;
+  }
+
+  .menu-btn {
+    padding: 9px 12px;
+    font-size: 0.88rem;
+    border-radius: 10px;
+  }
+
+  .profile-banner {
+    padding: 7px 9px;
+  }
+
+  .avatar-circle.lg { width: 42px; height: 42px; }
+  .avatar-circle.pick { width: 42px; height: 42px; }
+
+  .profile-banner-name {
+    font-size: 0.9rem;
+  }
+
+  .currency-pill {
+    padding: 2px 7px;
+    font-size: 0.72rem;
+  }
+
+  .lobby-box {
+    padding: 8px 10px;
+    gap: 6px;
+  }
+
+  .setting-item label,
+  .checkbox-line {
+    font-size: 0.74rem;
+  }
+
+  .setting-item input {
+    padding: 5px 7px !important;
+    font-size: 0.8rem !important;
+  }
+
+  .card-config-list {
+    max-height: 145px;
+  }
+
+  .card-cfg-row {
+    padding: 4px 6px;
+  }
+
+  .card-cfg-thumb {
+    width: 24px;
+    height: 26px;
+  }
+
+  /* Compact Top Bar */
+  .top-bar {
+    padding: 5px 8px;
+    gap: 5px;
+  }
+
+  .brand {
+    gap: 5px;
+  }
+
+  .brand h1 {
+    font-size: 1.02rem;
+  }
+
+  .badge {
+    font-size: 0.68rem;
+    padding: 2px 7px;
+  }
+
+  .top-profile-mini {
+    gap: 4px;
+  }
+
+  .top-profile-mini .avatar-circle.sm {
+    width: 24px;
+    height: 24px;
+  }
+
+  .top-actions {
+    gap: 4px;
+  }
+
+  .top-actions .btn {
+    padding: 4px 7px;
+    font-size: 0.7rem;
+    border-radius: 6px;
+  }
+
+  /* Ultra-Compact Horizontal Live Ranking Strip */
+  .live-ranking-panel {
+    position: static;
+    width: calc(100% - 12px);
+    margin: 4px auto 0;
+    padding: 5px 7px;
+    gap: 4px;
+    border-radius: 10px;
+    max-height: none;
+  }
+
+  .ranking-header h4 {
+    font-size: 0.74rem;
+    padding-bottom: 3px;
+    margin: 0;
+  }
+
+  .live-ranking-list {
+    flex-direction: row;
+    overflow-x: auto;
+    gap: 5px;
+    padding-bottom: 2px;
+  }
+
+  .rank-item {
+    flex-shrink: 0;
+    padding: 3px 6px;
+    gap: 4px;
+    font-size: 0.7rem;
+  }
+
+  .rank-name {
+    max-width: 58px;
+  }
+
+  .rank-money {
+    font-size: 0.7rem;
+  }
+
+  /* Compact Horizontal Power Cards Dock on Mobile */
+  .power-cards-dock {
+    position: static;
+    width: calc(100% - 12px);
+    margin: 4px auto 0;
+    padding: 5px 7px;
+    gap: 5px;
+    border-radius: 10px;
+  }
+
+  .dock-title {
+    font-size: 0.74rem;
+    padding-bottom: 3px;
+  }
+
+  .power-cards-list {
+    flex-direction: row;
+    justify-content: center;
+    gap: 6px;
+    overflow-x: auto;
+  }
+
+  .pcard,
+  .pcard.pcard-art {
+    min-width: 78px;
+    max-width: 86px;
+    border-radius: 8px;
+  }
+
+  .pcard-art-badge {
+    font-size: 0.58rem;
+    padding: 1px 5px;
+  }
+
+  /* Compact Center Table & Opponent Seats */
+  .table-arena {
+    padding: 5px 6px;
+    gap: 6px;
+  }
+
+  .center-table {
+    padding: 8px 10px;
+    gap: 6px;
+    min-height: 115px;
+    border-radius: 12px;
+  }
+
+  .status-strip {
+    gap: 4px;
+    margin-bottom: 4px;
+  }
+
+  .status-chip {
+    padding: 3px 8px;
+    font-size: 0.7rem;
+  }
+
+  .pot-label {
+    font-size: 0.72rem;
+  }
+
+  .pot-value {
+    font-size: 1.25rem;
+  }
+
+  .round-log {
+    max-height: 52px;
+    padding: 5px 7px;
+    font-size: 0.7rem;
+  }
+
+  .seat {
+    padding: 6px 7px;
+    border-radius: 10px;
+  }
+
+  .seat-header {
+    margin-bottom: 3px;
+  }
+
+  .seat-player-id .avatar-circle.sm {
+    width: 22px;
+    height: 22px;
+  }
+
+  .player-name, .player-balance {
+    font-size: 0.76rem;
+  }
+
+  .mini-tag {
+    font-size: 0.6rem;
+    padding: 1px 4px;
+  }
+
+  .player-meta {
+    font-size: 0.68rem;
+    margin-bottom: 4px;
+  }
+
+  .turn-pill, .winner-pill, .accepted-pill {
+    font-size: 0.66rem;
+    padding: 2px 8px;
+    top: -11px;
+  }
+
+  /* Human Seat & Cards: Compact Container, Clear Readable Cards */
+  .seat-bottom {
+    padding: 7px 8px 8px;
+  }
+
+  .seat-bottom .cards-row {
+    gap: 6px;
+  }
+
+  .seat-bottom .card {
+    width: calc((100vw - 56px) / 4);
+    max-width: 74px;
+    height: 92px;
+    border-radius: 9px;
+  }
+
+  .seat-bottom .card span:first-child { font-size: 1.55rem; }
+  .seat-bottom .card span:last-child { font-size: 1.7rem; }
+
+  /* Compact Tashriyah Drawer & Bottom-Right My-Offer Box on Mobile */
+  .tashriyah-drawer {
+    bottom: 8px;
+    right: 8px;
+    left: 8px;
+    max-height: 30dvh;
+    padding: 8px;
+    gap: 6px;
+    border-radius: 12px;
+  }
+
+  .tashriyah-drawer.with-bottom-box {
+    bottom: 132px;
+    max-height: 24dvh;
+  }
+
+  .drawer-header h3 {
+    font-size: 0.84rem;
+    margin-bottom: 2px;
+  }
+
+  .budget-line {
+    font-size: 0.74rem;
+    margin-bottom: 0;
+  }
+
+  .notif-list {
+    gap: 6px;
+  }
+
+  .notif-card {
+    padding: 6px 8px;
+    gap: 4px;
+    border-radius: 8px;
+  }
+
+  .notif-top {
+    font-size: 0.78rem;
+  }
+
+  .notif-bet, .notif-status {
+    font-size: 0.72rem;
+    padding: 3px 6px;
+  }
+
+  .notif-stepper input {
+    padding: 3px;
+    font-size: 0.78rem;
+  }
+
+  .notif-btn-row .btn,
+  .btn-sm {
+    padding: 4px 6px;
+    font-size: 0.72rem;
+  }
+
+  .my-offer-box {
+    right: 8px;
+    left: 8px;
+    bottom: 8px;
+    padding: 7px 9px;
+    gap: 5px;
+    border-radius: 12px;
+  }
+
+  .my-offer-header h4 {
+    font-size: 0.82rem;
+  }
+
+  .my-offer-status {
+    font-size: 0.7rem;
+  }
+
+  /* Compact Betting Controls Bar */
+  .controls-bar {
+    padding: 6px 6px;
+    gap: 5px;
+  }
+
+  .bet-rule-hint {
+    font-size: 0.7rem;
+  }
+
+  .bet-input-group input {
+    padding: 5px;
+    font-size: 0.85rem;
+    max-width: 110px;
+  }
+
+  .controls-bar .btn {
+    padding: 6px 8px;
+    font-size: 0.76rem;
+  }
+}
