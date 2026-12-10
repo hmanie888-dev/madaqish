@@ -1,0 +1,35 @@
+{
+  "pl_2guti4x0j834": {
+    "playerId": "pl_2guti4x0j834",
+    "name": "بدر",
+    "avatar": "av6",
+    "coins": 217000,
+    "points": 0,
+    "roundsWon": 9,
+    "gamesWon": 0,
+    "gamesPlayed": 1,
+    "bestRoundWin": 56000
+  },
+  "pl_79zllaibzwza": {
+    "playerId": "pl_79zllaibzwza",
+    "name": "يع",
+    "avatar": "coffee_master",
+    "coins": 197000,
+    "points": 100,
+    "roundsWon": 10,
+    "gamesWon": 1,
+    "gamesPlayed": 1,
+    "bestRoundWin": 91000
+  },
+  "pl_m6rh68bn2axc": {
+    "playerId": "pl_m6rh68bn2axc",
+    "name": "لغ",
+    "avatar": "av8",
+    "coins": 1637000,
+    "points": 400,
+    "roundsWon": 23,
+    "gamesWon": 4,
+    "gamesPlayed": 4,
+    "bestRoundWin": 370000
+  }
+}

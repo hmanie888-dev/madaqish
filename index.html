@@ -1,0 +1,370 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>مداقش — لعبة المجلس</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <div class="majlis-bg"></div>
+  <div class="majlis-overlay"></div>
+  <div id="celebration-layer" class="celebration-layer"></div>
+
+  <!-- Animated Turn / Phase Transition Banner -->
+  <div id="turn-toast" class="turn-toast hidden"></div>
+
+  <!-- Start Screen, Auto-Session Hub, Stats & Leaderboard Overlay -->
+  <div id="auth-lobby-overlay" class="overlay-screen">
+    <div class="auth-card hub-card">
+      <div class="hub-logo">
+        <h2>مداقش — لعبة المجلس</h2>
+        <p class="auth-sub">جلسة تلقائية محفوظة • بدون تسجيل أو كلمة مرور</p>
+      </div>
+
+      <!-- First-Time / Edit Profile Setup -->
+      <div id="setup-section" class="auth-section">
+        <label class="field-label">اكتب اسمك في المجلس:</label>
+        <input id="profile-name-input" type="text" maxlength="20" placeholder="مثال: أبو فهد" />
+
+        <label class="field-label">اختر شخصيتك الكرتونية:</label>
+        <div id="avatar-picker" class="avatar-picker"></div>
+
+        <div id="setup-error" class="error-msg hidden"></div>
+        <button id="btn-save-profile" class="btn btn-primary" style="width: 100%; font-size: 1rem;">دخول المجلس ◄</button>
+      </div>
+
+      <!-- Main Menu Hub (Auto-loaded Session) -->
+      <div id="hub-section" class="auth-section hidden">
+        <!-- Player Profile Summary Bar -->
+        <div class="profile-banner">
+          <div class="profile-banner-right">
+            <div id="hub-avatar" class="avatar-circle lg"></div>
+            <div class="profile-banner-info">
+              <div class="profile-banner-name">
+                <strong id="hub-username"></strong>
+              </div>
+              <div class="profile-currencies">
+                <span class="currency-pill coins">💰 <span id="hub-coins">50,000</span></span>
+                <span class="currency-pill points">⭐ <span id="hub-points">0</span> نقطة</span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Primary Main Menu View -->
+        <div id="view-main-menu" class="menu-view">
+          <button id="btn-play-enhanced" class="btn btn-enhanced menu-btn">⚡ طور مداقش مطوّر (كروت القوى)</button>
+          <button id="btn-menu-create" class="btn btn-primary menu-btn">🌐 إنشاء غرفة أونلاين</button>
+          <button id="btn-menu-join" class="btn btn-secondary menu-btn">🔑 الانضمام لغرفة بكود</button>
+          <button id="btn-play-offline" class="btn btn-warning menu-btn">🎮 لعب سريع كلاسيكي (ضد 3 بوتات)</button>
+          <button id="btn-menu-stats" class="btn btn-secondary menu-btn">📊 الإحصائيات والمتصدرين</button>
+          <button id="btn-edit-profile" class="btn btn-secondary menu-btn">✏️ تغيير الاسم والشخصية</button>
+        </div>
+
+        <!-- Sub-view: Create Room (With Host Settings) -->
+        <div id="view-create-room" class="menu-view hidden">
+          <div class="lobby-box settings-box">
+            <h4>⚙️ إعدادات الغرفة والقيم</h4>
+            <div class="settings-grid">
+              <div class="setting-item">
+                <label for="room-max-players">عدد اللاعبين (2-13)</label>
+                <input id="room-max-players" type="number" min="2" max="13" value="4" />
+              </div>
+              <div class="setting-item">
+                <label for="set-starting-balance">المبلغ الابتدائي</label>
+                <input id="set-starting-balance" type="number" step="5000" min="1000" max="1000000" value="50000" />
+              </div>
+              <div class="setting-item">
+                <label for="set-min-step">أقل مزايدة (المضاعفات)</label>
+                <input id="set-min-step" type="number" step="500" min="100" max="50000" value="1000" />
+              </div>
+              <div class="setting-item">
+                <label for="set-win-target">مبلغ الفوز بالقيم (0 = إقصاء الكل)</label>
+                <input id="set-win-target" type="number" step="10000" min="0" value="100000" />
+              </div>
+              <div class="setting-item">
+                <label for="set-turn-timer">وقت الدور بالثواني (0 = مفتوح)</label>
+                <input id="set-turn-timer" type="number" step="5" min="0" max="120" value="20" />
+              </div>
+              <div class="setting-item">
+                <label for="set-max-rounds">حد الجولات (0 = مفتوح)</label>
+                <input id="set-max-rounds" type="number" min="0" max="100" value="0" />
+              </div>
+            </div>
+
+            <div class="settings-checks">
+              <label class="checkbox-line">
+                <input id="set-enhanced-mode" type="checkbox" />
+                ⚡ تفعيل طور مداقش مطوّر (كروت القوى + اختيار الجائزة)
+              </label>
+              <label class="checkbox-line">
+                <input id="set-show-balances" type="checkbox" checked />
+                إظهار فلوس الجميع للكل (عند الإلغاء تكون مخفية 🔒)
+              </label>
+              <label class="checkbox-line">
+                <input id="set-show-ranking" type="checkbox" checked />
+                إظهار شاشة ترتيب أعلى الفلوس أثناء اللعب 🏆
+              </label>
+              <label class="checkbox-line">
+                <input id="set-second-chance" type="checkbox" checked />
+                تفعيل الفرصة الثانية عند الصفر (+1,000)
+              </label>
+              <label class="checkbox-line">
+                <input id="room-fill-bots" type="checkbox" checked />
+                إكمال المقاعد الفاضية ببوتات عند البدء
+              </label>
+            </div>
+
+            <!-- Per-Card Enable/Disable & Rarity Override Editor (Shown when Enhanced Mode is checked) -->
+            <div id="card-config-section" class="card-config-section hidden">
+              <div class="card-config-title">🃏 تخصيص الكروت (تفعيل/إلغاء وتغيير الندرة)</div>
+              <div id="card-config-list" class="card-config-list"></div>
+            </div>
+
+            <div class="create-room-actions">
+              <button id="btn-create-room" class="btn btn-primary" style="width: 100%;">🌐 إنشاء غرفة أونلاين بهذه الإعدادات</button>
+              <button id="btn-start-custom-offline" class="btn btn-warning" style="width: 100%;">🎮 بدء لعب سريع ضد البوتات بهذه الإعدادات</button>
+            </div>
+          </div>
+          <button class="btn btn-secondary btn-back-menu" style="width: 100%;">↩ العودة للقائمة الرئيسية</button>
+        </div>
+
+        <!-- Sub-view: Join Room -->
+        <div id="view-join-room" class="menu-view hidden">
+          <div class="lobby-box">
+            <h4>🔑 الانضمام لغرفة بكود</h4>
+            <input id="join-room-code" type="text" placeholder="أدخل كود الغرفة (مثال: 4821)" />
+            <button id="btn-join-room" class="btn btn-primary" style="width: 100%;">دخول الغرفة</button>
+          </div>
+          <div id="lobby-error" class="error-msg hidden"></div>
+          <button class="btn btn-secondary btn-back-menu" style="width: 100%;">↩ العودة للقائمة الرئيسية</button>
+        </div>
+
+        <!-- Sub-view: Stats & Leaderboard -->
+        <div id="view-stats-lb" class="menu-view hidden">
+          <nav class="hub-tabs" style="grid-template-columns: 1fr 1fr;">
+            <button class="hub-tab active" data-tab="stats">📊 إحصائياتي</button>
+            <button class="hub-tab" data-tab="leaderboard">🏆 المتصدرين</button>
+          </nav>
+
+          <div id="tab-stats" class="tab-content">
+            <div class="stats-grid">
+              <div class="stat-box">
+                <div class="stat-val" id="stat-coins">50,000</div>
+                <div class="stat-lbl">💰 إجمالي الفلوس</div>
+              </div>
+              <div class="stat-box">
+                <div class="stat-val" id="stat-points">0</div>
+                <div class="stat-lbl">⭐ النقاط (+100 لكل قيم)</div>
+              </div>
+              <div class="stat-box">
+                <div class="stat-val" id="stat-rounds-won">0</div>
+                <div class="stat-lbl">🃏 الجولات الفائزة</div>
+              </div>
+              <div class="stat-box">
+                <div class="stat-val" id="stat-games-won">0</div>
+                <div class="stat-lbl">🏆 الأقيام الفائزة</div>
+              </div>
+              <div class="stat-box">
+                <div class="stat-val" id="stat-best-win">0</div>
+                <div class="stat-lbl">🔥 أعلى ربح في جولة</div>
+              </div>
+              <div class="stat-box">
+                <div class="stat-val" id="stat-games-played">0</div>
+                <div class="stat-lbl">🎯 الأقيام الملعوبة</div>
+              </div>
+            </div>
+          </div>
+
+          <div id="tab-leaderboard" class="tab-content hidden">
+            <div id="leaderboard-list" class="leaderboard-list">
+              <div class="auth-sub">جاري تحميل قائمة المتصدرين...</div>
+            </div>
+          </div>
+
+          <button class="btn btn-secondary btn-back-menu" style="width: 100%;">↩ العودة للقائمة الرئيسية</button>
+        </div>
+      </div>
+
+      <!-- Room Waiting Section -->
+      <div id="room-section" class="auth-section hidden">
+        <div class="room-code-banner">كود الغرفة: <strong id="display-room-code"></strong></div>
+        <div id="room-members-list" class="room-members-list"></div>
+        <button id="btn-start-online" class="btn btn-primary hidden" style="width: 100%;">ابدأ القيم الآن!</button>
+        <div id="waiting-host-msg" class="auth-sub hidden">بانتظار المضيف لبدء القيم...</div>
+        <button id="btn-leave-room" class="btn btn-secondary" style="width: 100%;">العودة للقائمة</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="game-screen" class="game-screen hidden">
+  <header class="top-bar">
+    <div class="brand">
+      <h1>مداقش</h1>
+      <span id="round-badge" class="badge">الجولة 1</span>
+      <span id="phase-badge" class="badge phase">جاهز</span>
+      <span id="timer-badge" class="badge timer-badge hidden">⏱ 20s</span>
+    </div>
+    <div class="top-profile-mini" id="top-profile-mini">
+      <div id="top-avatar" class="avatar-circle sm"></div>
+      <span id="top-coins" class="currency-pill coins">💰 50,000</span>
+      <span id="top-points" class="currency-pill points">⭐ 0</span>
+    </div>
+    <div class="top-actions">
+      <button id="btn-open-menu" class="btn btn-secondary">🏠 القائمة والإحصائيات</button>
+      <button id="btn-sound" class="btn btn-secondary" title="تبديل الصوت">🔊 الصوت: شغال</button>
+      <button id="btn-new-game" class="btn btn-secondary">لعبة جديدة</button>
+    </div>
+  </header>
+
+  <!-- Left-Side Live Money Ranking Board (Can be toggled off in Host Settings) -->
+  <aside id="live-ranking-panel" class="live-ranking-panel hidden">
+    <div class="ranking-header">
+      <h4>🏆 ترتيب أعلى الفلوس</h4>
+    </div>
+    <div id="live-ranking-list" class="live-ranking-list"></div>
+  </aside>
+
+  <!-- Left-Side Power Cards Dock (Enhanced Mode Only) -->
+  <aside id="power-cards-dock" class="power-cards-dock hidden">
+    <div class="dock-title">⚡ كروت القوى (<span id="dock-count">0</span>/3)</div>
+    <div id="power-cards-list" class="power-cards-list"></div>
+  </aside>
+
+  <!-- Full-Screen 3D Cinematic Card Activation Stage (Visible to All on Public Cards) -->
+  <div id="card-fx-stage" class="card-cinema-overlay hidden">
+    <div class="cinema-backdrop"></div>
+    <div class="cinema-spotlight">
+      <div class="cinema-halo"></div>
+      <div class="cinema-shockwave ring-1"></div>
+      <div class="cinema-shockwave ring-2"></div>
+      <div id="cinema-particles" class="cinema-particles"></div>
+
+      <div id="cinema-actor-pill" class="cinema-actor-pill"></div>
+
+      <div class="cinema-card-3d-wrap">
+        <div id="cinema-card-3d" class="cinema-card-3d">
+          <img id="cinema-card-img" class="cinema-card-img" src="" alt="كرت القوى" />
+          <div class="cinema-foil-sheen"></div>
+          <div id="cinema-power-crest" class="cinema-power-crest"></div>
+        </div>
+      </div>
+
+      <div class="cinema-desc-plate">
+        <div id="cinema-card-title" class="cinema-card-title"></div>
+        <div id="cinema-card-desc" class="cinema-card-desc"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Center-to-Wallet Animated Card Reward Showcase -->
+  <div id="card-reward-fly" class="card-reward-fly hidden">
+    <div class="reward-sunburst"></div>
+    <div id="reward-fly-label" class="reward-fly-label"></div>
+    <div class="reward-card-frame">
+      <img id="reward-fly-img" class="reward-fly-img" src="" alt="كرت مكافأة" />
+      <div class="cinema-foil-sheen"></div>
+    </div>
+    <div id="reward-fly-desc" class="reward-fly-desc"></div>
+  </div>
+
+  <!-- Interactive Modal for Card Targets, Spy Intel & Madaqish Prize Choice -->
+  <div id="power-modal" class="power-modal hidden">
+    <div class="power-modal-card">
+      <h3 id="power-modal-title"></h3>
+      <div id="power-modal-body" class="power-modal-body"></div>
+      <div id="power-modal-actions" class="power-modal-actions"></div>
+    </div>
+  </div>
+
+  <!-- Right-Side Tashriyah Live Offers Feed -->
+  <aside id="tashriyah-drawer" class="tashriyah-drawer hidden">
+    <div class="drawer-header">
+      <h3>🔔 عروض اللاعبين وكم وصلوا</h3>
+      <div id="tashriyah-budget" class="budget-line"></div>
+    </div>
+    <div id="tashriyah-list" class="notif-list"></div>
+    <div class="drawer-footer">
+      <button id="btn-trigger-madaqish" class="btn btn-danger hidden" style="width: 100%;">🃏 فرش الأوراق (مداقش!)</button>
+    </div>
+  </aside>
+
+  <!-- Bottom-Right My Offer Box (Shown when YOU are NOT the Musharrih) -->
+  <section id="my-offer-box" class="my-offer-box hidden">
+    <div class="my-offer-header">
+      <h4>📤 عرضي للمشرّه</h4>
+      <span id="my-offer-status" class="my-offer-status"></span>
+    </div>
+    <div id="my-offer-incoming" class="notif-btn-row hidden">
+      <button id="btn-my-accept" class="btn btn-primary">✅ قبول</button>
+      <button id="btn-my-reject" class="btn btn-danger">❌ رفض</button>
+    </div>
+    <div class="notif-stepper">
+      <button id="btn-my-dec" class="btn btn-step btn-sm">-1,000</button>
+      <input id="my-offer-input" type="number" step="1000" min="1000" value="1000" />
+      <button id="btn-my-inc" class="btn btn-step btn-sm">+1,000</button>
+    </div>
+    <button id="btn-my-send-offer" class="btn btn-warning" style="width: 100%;">📤 تقديم عرضي</button>
+  </section>
+
+  <main class="table-arena">
+    <!-- Top Edge of the Square Majlis -->
+    <section id="zone-top" class="zone-top"></section>
+
+    <!-- Middle Row: Right Edge (stacked), Center Rug, Left Edge (stacked) -->
+    <div id="middle-row" class="middle-row square-middle">
+      <section id="zone-right" class="zone-side"></section>
+
+      <section class="center-table">
+        <div class="pot-info">
+          <div class="status-strip">
+            <div id="richest-banner" class="status-chip richest">💎 أعلى فلوس: —</div>
+            <div id="musharrih-banner" class="status-chip musharrih">👑 المشرّه: —</div>
+            <div id="target-banner" class="status-chip target hidden">🎯 هدف الفوز: —</div>
+          </div>
+          <div class="pot-label">أعلى مزايدة حالية (يا تزيد أو تنسحب أو All-in)</div>
+          <div id="highest-bet" class="pot-value">0</div>
+        </div>
+
+        <!-- Center Madaqish Spread Arena (Cards spread on the rug!) -->
+        <div id="madaqish-spread" class="madaqish-spread hidden">
+          <div id="winner-emblem" class="winner-emblem"></div>
+          <div id="spread-grid" class="spread-grid"></div>
+        </div>
+
+        <!-- Payout / Results Summary Panel -->
+        <div id="results-panel" class="panel hidden">
+          <h3 id="results-title">تفاصيل نهاية الجولة</h3>
+          <div id="results-list" class="results-list"></div>
+          <button id="btn-next-round" class="btn btn-primary" style="margin-top: 10px; width: 100%;">الجولة التالية ◄</button>
+        </div>
+
+        <!-- Round Log -->
+        <div id="round-log" class="round-log"></div>
+      </section>
+
+      <section id="zone-left" class="zone-side"></section>
+    </div>
+
+    <!-- Bottom Seat (Human Player) -->
+    <section id="seat-0" class="seat seat-bottom"></section>
+  </main>
+
+  <!-- Human Betting Controls (Raise > Highest, All-in, or Fold) -->
+  <footer id="betting-controls" class="controls-bar hidden">
+    <div id="bet-rule-hint" class="bet-rule-hint"></div>
+    <div id="bet-raise-wrap" class="bet-input-group">
+      <button id="btn-step-down" class="btn btn-step">-1,000</button>
+      <input id="bet-amount-input" type="number" step="1000" min="1000" value="1000" />
+      <button id="btn-step-up" class="btn btn-step">+1,000</button>
+    </div>
+    <button id="btn-bet" class="btn btn-primary">⬆️ زيادة المزايدة</button>
+    <button id="btn-allin" class="btn btn-warning">🔥 All-in (بجميع فلوسي)</button>
+    <button id="btn-fold" class="btn btn-danger">🚪 انسحاب</button>
+  </footer>
+  </div>
+
+  <script type="module" src="ui.js"></script>
+</body>
+</html>
