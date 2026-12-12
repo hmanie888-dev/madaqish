@@ -5,9 +5,11 @@ import {
   MIN_STEP
 } from './engine.js';
 import {
+  assignBotPersonas,
   decideBotBet,
   decideBotMusharrihResponse,
   decideBotTashriyahResponse,
+  maybeBotInitiateTashriyahRequest,
   maybeBotUsePowerCard,
   runBotMusharrihInitialOffers
 } from './network.js';
@@ -103,6 +105,7 @@ function restoreOfflineGameState() {
     isOnlineMode = false;
     myPlayerId = profile ? profile.playerId : snap.players[0].id;
     offlineRewardedRound = snap.offlineRewardedRound || 0;
+    assignBotPersonas(snap.players);
     const restored = new MadaqishGame(snap.players, snap.settings || {});
     restored.dealerIndex = snap.dealerIndex;
     restored.roundNumber = snap.roundNumber;
@@ -1091,6 +1094,7 @@ function initOfflineGame(customSettings = {}, playerCount = 4) {
     players.push(b);
   }
 
+  assignBotPersonas(players);
   game = new MadaqishGame(players, customSettings);
   lastDealtRoundNum = 0;
   game.startRound();
@@ -1128,21 +1132,37 @@ function buildSeatInnerHtml(p, idx, { isCurrentTurn, isDealer, isMusharrih, isRi
     .join('');
 
   let tagsHtml = '';
+  if (p.isBot && p.personaLabel) {
+    tagsHtml += `<span class="mini-tag tag-persona">${p.personaLabel}</span>`;
+  }
+  if (p.isBot && p.grudges && (p.grudges[myPlayerId] || 0) >= 3) {
+    tagsHtml += `<span class="mini-tag tag-grudge" title="حاقد عليك!">💢 حاقد</span>`;
+  }
   if (isMusharrih) tagsHtml += `<span class="mini-tag tag-musharrih">👑 المشرّه</span>`;
   if (isRichest) tagsHtml += `<span class="mini-tag tag-richest">💎 الأغنى</span>`;
 
   let badges = '';
   if (isDealer) badges += ' [الموزع]';
   if (p.usedSecondChance) badges += ' [فرصة أخيرة]';
+  const badgesHtml = badges ? `<span class="seat-role-badge">${badges}</span>` : '';
 
   const canEval = !isDealing && reveal && p.hand.length === 4 && !p.hand[0]?.hidden;
   const handEvalText = canEval ? ` • ${evaluateHand(p.hand).name}` : '';
+
+  const isRoundEnd = game.phase === 'PAYOUT' || game.phase === 'GAME_OVER';
+  const musharrihLost = isRoundEnd &&
+    game.lastResults?.type !== 'ALL_SETTLED' &&
+    !(game.lastResults?.winners || []).includes(game.musharrihId);
 
   let pillHtml = '';
   if (isWinner) {
     pillHtml = `<div class="winner-pill">🏆 الفائز بالجولة!</div>`;
   } else if (p.settled) {
-    pillHtml = `<div class="accepted-pill">✅ قبل: ${p.tashriyahAmount.toLocaleString()}</div>`;
+    if (musharrihLost) {
+      pillHtml = `<div class="accepted-pill lost-tashriyah-pill">❌ راح التشريه (0)</div>`;
+    } else {
+      pillHtml = `<div class="accepted-pill">✅ قبل: ${p.tashriyahAmount.toLocaleString()}</div>`;
+    }
   } else if (isCurrentTurn && !isDealing) {
     pillHtml = `<div class="turn-pill">◄ دوره الآن</div>`;
   }
@@ -1157,7 +1177,7 @@ function buildSeatInnerHtml(p, idx, { isCurrentTurn, isDealer, isMusharrih, isRi
     <div class="seat-header">
       <div class="seat-player-id">
         <div class="avatar-circle sm">${avatarSvg}</div>
-        <span class="player-name">${p.name}${badges} ${tagsHtml}</span>
+        <span class="player-name">${p.name}${badgesHtml} ${tagsHtml}</span>
       </div>
       <span class="player-balance">${balanceText}</span>
     </div>
@@ -1327,11 +1347,20 @@ function renderTashriyahDrawer() {
       elMyOfferIncoming.classList.add('hidden');
     }
 
-    elMyOfferInput.max = Math.max(MIN_STEP, remaining);
-    if (Number(elMyOfferInput.value) > remaining || Number(elMyOfferInput.value) < MIN_STEP) {
-      elMyOfferInput.value = Math.min(MIN_STEP, Math.max(MIN_STEP, remaining));
+    const step = getStep();
+    elMyOfferInput.step = step;
+    elMyOfferInput.min = step;
+    elMyOfferInput.max = Math.max(step, remaining);
+    if (Number(elMyOfferInput.value) > remaining || Number(elMyOfferInput.value) < step) {
+      elMyOfferInput.value = Math.min(step, Math.max(step, remaining));
     }
-    elBtnMySendOffer.disabled = remaining < MIN_STEP;
+    document.getElementById('btn-my-dec').textContent = `-${step.toLocaleString()}`;
+    document.getElementById('btn-my-inc').textContent = `+${step.toLocaleString()}`;
+    elBtnMySendOffer.disabled = remaining < step || Boolean(game.tashriyahBlocked);
+    const elForceBtn = document.getElementById('btn-my-force-madaqish');
+    if (elForceBtn) {
+      elForceBtn.classList.toggle('hidden', !(musharrih && musharrih.isBot));
+    }
   }
 
   // Right-Side Live Offers Feed (shows ALL players' offers & how much they reached!)
@@ -1633,9 +1662,17 @@ function scheduleBotTurnIfNeeded() {
     const current = game.players[game.currentTurnIndex];
     if (current && current.isBot) {
       botTimer = setTimeout(() => {
+        if (maybeBotUsePowerCard(game, current)) {
+          render();
+          botTimer = setTimeout(() => scheduleBotTurnIfNeeded(), 1800);
+          return;
+        }
         const seatIdx = game.currentTurnIndex;
         const decision = decideBotBet(game, current);
         game.placeBet(current.id, decision.action, decision.amount || 0);
+        if (decision.flavor && current.lastAction) {
+          current.lastAction = `${current.lastAction} • ${decision.flavor}`;
+        }
         playSound('bet');
         showSeatPop(seatIdx, current.lastAction);
         render();
@@ -1644,35 +1681,49 @@ function scheduleBotTurnIfNeeded() {
     }
   } else if (game.phase === 'TASHRIYAH') {
     botTimer = setTimeout(() => {
-      // Allow bots to occasionally activate an earned Power Card in Enhanced Mode!
+      // 1. Bots smartly activate earned Power Cards (with pause for cinematic showcase!)
       for (const p of game.getInRoundPlayers()) {
         if (p.isBot && maybeBotUsePowerCard(game, p)) {
           render();
-          setTimeout(() => scheduleBotTurnIfNeeded(), 2600);
+          botTimer = setTimeout(() => scheduleBotTurnIfNeeded(), 2700);
           return;
         }
       }
+
       const musharrih = game.getMusharrih();
 
-      if (musharrih && musharrih.isBot && game.tashriyahOffers[myPlayerId]?.from === 'player') {
-        const reqAmt = game.tashriyahOffers[myPlayerId].amount;
-        const decision = decideBotMusharrihResponse(game, musharrih, reqAmt);
-        game.respondTashriyah(myPlayerId, decision.accept);
-        if (decision.accept) {
-          playSound('bet');
-          showSeatPop(0, `قبل +${reqAmt.toLocaleString()}`);
-        } else {
-          playSound('turn');
-          if (decision.counterAmount) {
-            game.sendTashriyahOffer(musharrih.id, myPlayerId, decision.counterAmount);
-          }
-        }
+      // 2. If Tashriyah is blocked and Musharrih is a bot -> go straight to Madaqish!
+      if (musharrih && musharrih.isBot && game.tashriyahBlocked && game.tashriyahBlockedBy !== musharrih.id) {
+        playSound('madaqish');
+        game.triggerMadaqish();
         render();
-        scheduleBotTurnIfNeeded();
         return;
       }
 
+      // 3. Bot Musharrih responds to human or bot counter-offers
       if (musharrih && musharrih.isBot) {
+        for (let i = 0; i < game.players.length; i++) {
+          const p = game.players[i];
+          const offer = game.tashriyahOffers[p.id];
+          if (!p.eliminated && p.id !== musharrih.id && offer && offer.from === 'player') {
+            const reqAmt = offer.amount;
+            const decision = decideBotMusharrihResponse(game, musharrih, reqAmt, p.id);
+            game.respondTashriyah(p.id, decision.accept);
+            if (decision.accept) {
+              playSound('bet');
+              showSeatPop(i, `قبل +${reqAmt.toLocaleString()}`);
+            } else {
+              playSound('turn');
+              if (decision.counterAmount) {
+                game.sendTashriyahOffer(musharrih.id, p.id, decision.counterAmount);
+              }
+            }
+            render();
+            scheduleBotTurnIfNeeded();
+            return;
+          }
+        }
+
         const beforeOffers = Object.keys(game.tashriyahOffers).length;
         runBotMusharrihInitialOffers(game, musharrih);
         if (Object.keys(game.tashriyahOffers).length > beforeOffers) {
@@ -1680,6 +1731,7 @@ function scheduleBotTurnIfNeeded() {
         }
       }
 
+      // 4. Bot opponents respond to Musharrih offers (and counter-offer!)
       for (let i = 0; i < game.players.length; i++) {
         const p = game.players[i];
         const offer = game.tashriyahOffers[p.id];
@@ -1692,13 +1744,35 @@ function scheduleBotTurnIfNeeded() {
           } else {
             playSound('turn');
             showSeatPop(i, `رفض ${offer.amount.toLocaleString()}`);
-            if (musharrih && musharrih.id === myPlayerId && decision.counterAmount) {
+            if (decision.counterAmount) {
               game.sendTashriyahOffer(p.id, p.id, decision.counterAmount);
             }
           }
           render();
           scheduleBotTurnIfNeeded();
           return;
+        }
+      }
+
+      // 5. If human is Musharrih, waiting bots may proactively demand Tashriyah!
+      if (musharrih && !musharrih.isBot && !game.tashriyahBlocked) {
+        for (const p of game.getInRoundPlayers()) {
+          if (p.isBot && maybeBotInitiateTashriyahRequest(game, p)) {
+            playSound('tashriyah');
+            render();
+            return;
+          }
+        }
+      }
+
+      // 6. If Musharrih is a bot and no unsettled human opponent remains (and no pending offers), trigger Madaqish!
+      if (musharrih && musharrih.isBot && game.phase === 'TASHRIYAH') {
+        const unsettled = game.getInRoundPlayers().filter(p => p.id !== musharrih.id && !p.settled);
+        const anyPendingOffer = unsettled.some(p => Boolean(game.tashriyahOffers[p.id]));
+        const anyUnsettledHuman = unsettled.some(p => !p.isBot);
+        if (!anyPendingOffer && !anyUnsettledHuman && unsettled.length > 0) {
+          playSound('madaqish');
+          game.triggerMadaqish();
         }
       }
 
@@ -1857,12 +1931,24 @@ elBtnStartOnline.addEventListener('click', () => {
 
 // Bottom-Right My Offer Box Listeners (for non-Musharrih)
 document.getElementById('btn-my-dec').addEventListener('click', () => {
-  elMyOfferInput.value = Math.max(MIN_STEP, Number(elMyOfferInput.value) - MIN_STEP);
+  const step = getStep();
+  elMyOfferInput.value = Math.max(step, Number(elMyOfferInput.value) - step);
 });
 
 document.getElementById('btn-my-inc').addEventListener('click', () => {
+  const step = getStep();
   const maxVal = game.getRemainingTashriyahBudget();
-  elMyOfferInput.value = Math.min(maxVal, Number(elMyOfferInput.value) + MIN_STEP);
+  elMyOfferInput.value = Math.min(maxVal, Number(elMyOfferInput.value) + step);
+});
+
+document.getElementById('btn-my-force-madaqish')?.addEventListener('click', () => {
+  playSound('madaqish');
+  if (isOnlineMode) {
+    sendWs('trigger_madaqish');
+    return;
+  }
+  game.triggerMadaqish();
+  render();
 });
 
 elBtnMySendOffer.addEventListener('click', () => {

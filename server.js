@@ -5,9 +5,11 @@ import { fileURLToPath } from 'url';
 import { WebSocketServer } from 'ws';
 import { createPlayer, DEFAULT_SETTINGS, MadaqishGame } from './engine.js';
 import {
+  assignBotPersonas,
   decideBotBet,
   decideBotMusharrihResponse,
   decideBotTashriyahResponse,
+  maybeBotInitiateTashriyahRequest,
   maybeBotUsePowerCard,
   runBotMusharrihInitialOffers
 } from './network.js';
@@ -254,29 +256,46 @@ function scheduleRoomBotTurn(room) {
     if (current && current.isBot) {
       const delayMs = game.highestBet === 0 ? 2200 : 950;
       room.botTimer = setTimeout(() => {
+        if (maybeBotUsePowerCard(game, current)) {
+          broadcastGameState(room);
+          room.botTimer = setTimeout(() => scheduleRoomBotTurn(room), 1800);
+          return;
+        }
         const decision = decideBotBet(game, current);
         game.placeBet(current.id, decision.action, decision.amount || 0);
+        if (decision.flavor && current.lastAction) {
+          current.lastAction = `${current.lastAction} • ${decision.flavor}`;
+        }
         broadcastGameState(room);
         scheduleRoomBotTurn(room);
       }, delayMs);
     }
   } else if (game.phase === 'TASHRIYAH') {
     room.botTimer = setTimeout(() => {
-      // Let bots occasionally activate an earned power card with time for the cinematic showcase!
+      // 1. Bots smartly activate earned Power Cards (with pause for cinematic 3D showcase)
       for (const p of game.getInRoundPlayers()) {
         if (p.isBot && maybeBotUsePowerCard(game, p)) {
           broadcastGameState(room);
-          setTimeout(() => scheduleRoomBotTurn(room), 2600);
+          room.botTimer = setTimeout(() => scheduleRoomBotTurn(room), 2700);
           return;
         }
       }
+
       const musharrih = game.getMusharrih();
 
+      // 2. If Tashriyah is blocked by Sabotage Silver and Musharrih is a bot -> go to Madaqish!
+      if (musharrih && musharrih.isBot && game.tashriyahBlocked && game.tashriyahBlockedBy !== musharrih.id) {
+        game.triggerMadaqish();
+        broadcastGameState(room);
+        return;
+      }
+
+      // 3. If Musharrih is a bot: respond to any player/bot counter-offers, or send initial offers
       if (musharrih && musharrih.isBot) {
         for (const p of game.getInRoundPlayers()) {
           const offer = game.tashriyahOffers[p.id];
-          if (!p.isBot && offer && offer.from === 'player') {
-            const decision = decideBotMusharrihResponse(game, musharrih, offer.amount);
+          if (p.id !== musharrih.id && offer && offer.from === 'player') {
+            const decision = decideBotMusharrihResponse(game, musharrih, offer.amount, p.id);
             game.respondTashriyah(p.id, decision.accept);
             if (!decision.accept && decision.counterAmount) {
               game.sendTashriyahOffer(musharrih.id, p.id, decision.counterAmount);
@@ -289,17 +308,38 @@ function scheduleRoomBotTurn(room) {
         runBotMusharrihInitialOffers(game, musharrih);
       }
 
+      // 4. Bot opponents respond to Musharrih offers (and counter-offer!)
       for (const p of game.getInRoundPlayers()) {
         const offer = game.tashriyahOffers[p.id];
         if (p.isBot && offer && offer.from === 'musharrih') {
           const decision = decideBotTashriyahResponse(game, p, offer);
           game.respondTashriyah(p.id, decision.accept);
-          if (!decision.accept && musharrih && !musharrih.isBot && decision.counterAmount) {
+          if (!decision.accept && decision.counterAmount) {
             game.sendTashriyahOffer(p.id, p.id, decision.counterAmount);
           }
           broadcastGameState(room);
           scheduleRoomBotTurn(room);
           return;
+        }
+      }
+
+      // 5. If human is Musharrih, a waiting bot may proactively send a Tashriyah demand!
+      if (musharrih && !musharrih.isBot && !game.tashriyahBlocked) {
+        for (const p of game.getInRoundPlayers()) {
+          if (p.isBot && maybeBotInitiateTashriyahRequest(game, p)) {
+            broadcastGameState(room);
+            return;
+          }
+        }
+      }
+
+      // 6. If Musharrih is a bot and no unsettled human opponent remains (and no pending offers), trigger Madaqish!
+      if (musharrih && musharrih.isBot && game.phase === 'TASHRIYAH') {
+        const unsettled = game.getInRoundPlayers().filter(p => p.id !== musharrih.id && !p.settled);
+        const anyPendingOffer = unsettled.some(p => Boolean(game.tashriyahOffers[p.id]));
+        const anyUnsettledHuman = unsettled.some(p => !p.isBot);
+        if (!anyPendingOffer && !anyUnsettledHuman && unsettled.length > 0) {
+          game.triggerMadaqish();
         }
       }
 
@@ -491,6 +531,7 @@ wss.on('connection', (ws) => {
       if (players.length < 2) {
         return send(ws, 'room_error', { error: 'تحتاج لاعبين اثنين على الأقل' });
       }
+      assignBotPersonas(players);
       room.rewardedRound = 0;
       room.game = new MadaqishGame(players, room.settings);
       room.game.startRound();
@@ -537,7 +578,12 @@ wss.on('connection', (ws) => {
       if (!res.ok) return send(ws, 'game_error', { error: res.error });
       broadcastGameState(room);
     } else if (type === 'trigger_madaqish') {
-      if (game.musharrihId !== ws.playerId) return;
+      const m = game.getMusharrih();
+      const caller = game.players.find(p => p.id === ws.playerId);
+      const canCallerTrigger =
+        game.musharrihId === ws.playerId ||
+        (m && m.isBot && caller && !caller.folded && !caller.settled && !caller.eliminated);
+      if (!canCallerTrigger) return;
       game.triggerMadaqish();
       broadcastGameState(room);
     } else if (type === 'next_round') {

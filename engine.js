@@ -66,7 +66,13 @@ export function createPlayer(id, name, isBot = false, startingBalance = STARTING
     madaqishWinStreak: 0,
     tashriyahWinStreak: 0,
     allInNoTashriyahWins: 0,
-    rejectedTashriyahThisRound: false
+    rejectedTashriyahThisRound: false,
+    // Bot Personality, Memory & Grudge State
+    personaKey: null,
+    personaLabel: '',
+    grudges: {},
+    consecutiveLosses: 0,
+    spiedIntel: {}
   };
 }
 
@@ -221,6 +227,15 @@ export class MadaqishGame {
       p.doubleActive = false;
       p.sabotageHalfProfit = false;
       p.rejectedTashriyahThisRound = false;
+      p.spiedIntel = {};
+      if (!p.grudges) p.grudges = {};
+      // Gently decay old grudges by 1 every 3 rounds so rivalries feel dynamic & fresh
+      if (this.roundNumber % 3 === 0) {
+        for (const k of Object.keys(p.grudges)) {
+          p.grudges[k] = Math.max(0, (p.grudges[k] || 0) - 1);
+          if (p.grudges[k] === 0) delete p.grudges[k];
+        }
+      }
 
       if (!p.eliminated) {
         p.hand = deck.slice(cardIdx, cardIdx + 4);
@@ -230,6 +245,15 @@ export class MadaqishGame {
 
     // Betting starts from right of dealer (next active player) and goes around ONCE
     this.currentTurnIndex = this.nextBettingPlayerIndex(this.dealerIndex);
+  }
+
+  addGrudge(botOrPlayerId, rivalId, amount = 1) {
+    if (!botOrPlayerId || !rivalId || botOrPlayerId === rivalId) return;
+    const holder = this.players.find(p => p.id === botOrPlayerId);
+    if (!holder || !holder.isBot) return;
+    if (!holder.grudges) holder.grudges = {};
+    const mult = holder.personaKey === 'vengeful' ? 1.6 : 1;
+    holder.grudges[rivalId] = Math.min(8, Math.round((holder.grudges[rivalId] || 0) + amount * mult));
   }
 
   nextActiveIndex(fromIndex) {
@@ -272,6 +296,9 @@ export class MadaqishGame {
       player.allIn = true;
       player.hasActedInBetting = true;
       if (betVal > this.highestBet) {
+        if (this.musharrihId && this.musharrihId !== player.id) {
+          this.addGrudge(this.musharrihId, player.id, 1);
+        }
         this.highestBet = betVal;
         this.musharrihId = player.id;
       }
@@ -294,6 +321,9 @@ export class MadaqishGame {
       player.hasActedInBetting = true;
       if (player.balance === 0) player.allIn = true;
 
+      if (this.musharrihId && this.musharrihId !== player.id) {
+        this.addGrudge(this.musharrihId, player.id, 1);
+      }
       this.highestBet = betVal;
       this.musharrihId = player.id;
       player.lastAction = `زايد بـ ${betVal.toLocaleString()} (المشرّه)`;
@@ -412,9 +442,11 @@ export class MadaqishGame {
       player.lastRejectedOffer = { amount: offer.amount, from: offer.from };
       if (offer.from === 'musharrih') {
         player.rejectedTashriyahThisRound = true;
+        if (this.musharrihId) this.addGrudge(this.musharrihId, player.id, 1);
       } else {
         const m = this.getMusharrih();
         if (m) m.rejectedTashriyahThisRound = true;
+        if (this.musharrihId) this.addGrudge(player.id, this.musharrihId, 1);
       }
       player.lastAction = `رفض ${offer.amount.toLocaleString()} (يتفاوض)`;
       this.roundLog.push(`تم رفض عرض ${offer.amount.toLocaleString()} — التفاوض لا يزال مفتوحاً`);
@@ -506,6 +538,8 @@ export class MadaqishGame {
         else if (beaten + tied === others.length) pct = 55 + Math.floor(Math.random() * 15);
         else pct = Math.max(8, Math.round((beaten / others.length) * 65));
       }
+      if (!player.spiedIntel) player.spiedIntel = {};
+      player.spiedIntel[player.id] = { winPct: pct };
       this.pushPrivateEvent(player.id, {
         kind: 'spy_prob',
         card: cardVisual,
@@ -520,6 +554,10 @@ export class MadaqishGame {
       const count = card.key === 'spy_epic' ? 4 : 2;
       const revealedCards = target.hand.slice(0, count);
       const cardsText = revealedCards.map(c => `${c.rank}${c.suit}`).join('  ');
+
+      if (!player.spiedIntel) player.spiedIntel = {};
+      player.spiedIntel[target.id] = { cards: revealedCards, full: count === 4 };
+      this.addGrudge(target.id, player.id, 2);
 
       this.pushPrivateEvent(player.id, {
         kind: 'spy_reveal',
@@ -585,6 +623,7 @@ export class MadaqishGame {
       this.tashriyahBlocked = true;
       this.tashriyahBlockedBy = player.id;
       this.tashriyahOffers = {};
+      if (this.musharrihId) this.addGrudge(this.musharrihId, player.id, 2);
       this.lastCardEvent = makePublicEvent('sabotage', `${player.name} أوقف التشريه بكرت التخريب!`, card.desc);
       this.roundLog.push(`💣 ${this.lastCardEvent.title}`);
       return { ok: true };
@@ -592,6 +631,7 @@ export class MadaqishGame {
 
     if (card.key === 'sabotage_gold') {
       target.sabotageHalfProfit = true;
+      this.addGrudge(target.id, player.id, 3);
       this.lastCardEvent = makePublicEvent(
         'sabotage',
         `${player.name} خرّب على ${target.name} (-50% ربح)!`,
@@ -610,6 +650,7 @@ export class MadaqishGame {
       target.hasActedInBetting = true;
       target.lastAction = '🌪️ طُرد بالتخريب (استرد رهانه)';
       delete this.tashriyahOffers[target.id];
+      this.addGrudge(target.id, player.id, 3);
       this.lastCardEvent = makePublicEvent(
         'sabotage',
         `${player.name} طرد ${target.name} من المداقش!`,
@@ -743,13 +784,21 @@ export class MadaqishGame {
   resolvePayouts(winnerIds, allSettled, evaluations = [], customWinnerBaseProfit = null) {
     this.phase = 'PAYOUT';
     const musharrih = this.getMusharrih();
-    const totalTashriyahPaid = this.getTotalAcceptedTashriyah();
+    // Tashriyah is ONLY paid if the Musharrih actually WON (either allSettled or won Madaqish)!
+    const musharrihWon = Boolean(allSettled || (musharrih && winnerIds.includes(musharrih.id)));
+    const totalTashriyahPaid = musharrihWon ? this.getTotalAcceptedTashriyah() : 0;
+    const anySettled = this.getInRoundPlayers().some(p => p.settled);
     const details = [];
+
+    if (!musharrihWon && anySettled) {
+      this.roundLog.push('⚠️ خسر المشرّه بالمداقش — سقطت مبالغ التشريه ولم يُضف شيء لمن شُرّه لهم!');
+    }
 
     if (allSettled && musharrih) {
       const net = musharrih.currentBet - totalTashriyahPaid;
       musharrih.balance += musharrih.currentBet + net;
       musharrih.tashriyahWinStreak = (musharrih.tashriyahWinStreak || 0) + 1;
+      musharrih.consecutiveLosses = 0;
       details.push({
         id: musharrih.id,
         name: musharrih.name,
@@ -761,15 +810,31 @@ export class MadaqishGame {
 
     for (const p of this.getInRoundPlayers()) {
       if (p.settled) {
-        p.balance += p.currentBet + p.tashriyahAmount;
-        p.tashriyahWinStreak = (p.tashriyahWinStreak || 0) + 1;
-        details.push({
-          id: p.id,
-          name: p.name,
-          net: p.tashriyahAmount,
-          status: `مُشرّه له (+${p.tashriyahAmount.toLocaleString()})`,
-          handName: evaluateHand(p.hand).name
-        });
+        if (musharrihWon) {
+          p.balance += p.currentBet + p.tashriyahAmount;
+          p.tashriyahWinStreak = (p.tashriyahWinStreak || 0) + 1;
+          p.consecutiveLosses = 0;
+          details.push({
+            id: p.id,
+            name: p.name,
+            net: p.tashriyahAmount,
+            status: `مُشرّه له (+${p.tashriyahAmount.toLocaleString()})`,
+            handName: evaluateHand(p.hand).name
+          });
+        } else {
+          // Musharrih lost! Settled players get ONLY their own entry back — NO Tashriyah money added!
+          p.balance += p.currentBet;
+          p.tashriyahWinStreak = 0;
+          p.lastAction = 'راح التشريه (خسر المشرّه • 0)';
+          if (musharrih) this.addGrudge(p.id, musharrih.id, 2);
+          details.push({
+            id: p.id,
+            name: p.name,
+            net: 0,
+            status: 'سقط التشريه لأن المشرّه خسر (0)',
+            handName: evaluateHand(p.hand).name
+          });
+        }
       } else if (!allSettled) {
         const isWinner = winnerIds.includes(p.id);
         const evalObj = evaluations.find(e => e.player.id === p.id);
@@ -777,6 +842,7 @@ export class MadaqishGame {
 
         if (isWinner) {
           p.madaqishWinStreak = (p.madaqishWinStreak || 0) + 1;
+          p.consecutiveLosses = 0;
           let base = (customWinnerBaseProfit !== null && winnerIds.length === 1)
             ? customWinnerBaseProfit
             : Math.floor(p.currentBet / winnerIds.length);
@@ -797,10 +863,15 @@ export class MadaqishGame {
           });
         } else {
           p.madaqishWinStreak = 0;
+          p.consecutiveLosses = (p.consecutiveLosses || 0) + 1;
+          for (const wId of winnerIds) {
+            this.addGrudge(p.id, wId, p.currentBet >= this.minStep * 4 ? 3 : 2);
+          }
           // Check Protection (Shield) cards on loss!
           if (p.shieldLevel === 'epic') {
             const bankNet = p.currentBet;
             p.balance += p.currentBet + bankNet;
+            p.consecutiveLosses = 0;
             details.push({
               id: p.id,
               name: p.name,

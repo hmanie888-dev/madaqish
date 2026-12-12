@@ -3266,3 +3266,530 @@ body {
     font-size: 0.76rem;
   }
 }
+
+
+/* ==========================================================================
+   MOBILE "ONE-GLANCE" TABLE (<= 768px ONLY)
+   Tiny seated opponents (avatar + name + money), no scrolling needed
+   ========================================================================== */
+@media (max-width: 768px) {
+  .game-screen {
+    height: 100dvh;
+    min-height: 0;
+    overflow: hidden;
+  }
+
+  .table-arena {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    padding: 4px 5px;
+    gap: 4px;
+    justify-content: flex-start;
+  }
+
+  /* Hide non-essential clutter on phones */
+  .round-log,
+  .top-profile-mini,
+  #btn-new-game {
+    display: none !important;
+  }
+
+  /* --- Tiny Opponent Seats: avatar + name + money only --- */
+  .zone-top .seat,
+  .zone-side .seat {
+    padding: 3px 5px !important;
+    border-width: 1.5px;
+    border-radius: 8px;
+    min-width: 0;
+    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.45);
+  }
+
+  .zone-top .seat .player-meta,
+  .zone-side .seat .player-meta,
+  .zone-top .seat .cards-row,
+  .zone-side .seat .cards-row {
+    display: none !important;
+  }
+
+  .zone-top .seat .seat-header,
+  .zone-side .seat .seat-header {
+    flex-direction: column;
+    align-items: center;
+    gap: 1px;
+    margin: 0;
+  }
+
+  .zone-top .seat .seat-player-id,
+  .zone-side .seat .seat-player-id {
+    flex-direction: column;
+    gap: 1px;
+    max-width: 100%;
+  }
+
+  .zone-top .seat .avatar-circle.sm,
+  .zone-side .seat .avatar-circle.sm {
+    width: 20px;
+    height: 20px;
+    border-width: 1.5px;
+  }
+
+  .zone-top .seat .player-name,
+  .zone-side .seat .player-name {
+    font-size: 0.6rem;
+    line-height: 1.1;
+    max-width: 64px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    text-align: center;
+    display: block;
+  }
+
+  .zone-top .seat .mini-tag,
+  .zone-side .seat .mini-tag {
+    display: none;
+  }
+
+  .zone-top .seat .player-balance,
+  .zone-side .seat .player-balance {
+    font-size: 0.6rem;
+    line-height: 1.1;
+  }
+
+  /* Musharrih / turn indicated by glow + tiny crown instead of big tags */
+  .zone-top .seat.musharrih-seat::after,
+  .zone-side .seat.musharrih-seat::after {
+    content: '👑';
+    position: absolute;
+    top: -8px;
+    right: -4px;
+    font-size: 0.7rem;
+  }
+
+  .zone-top .seat .turn-pill,
+  .zone-side .seat .turn-pill,
+  .zone-top .seat .winner-pill,
+  .zone-side .seat .winner-pill,
+  .zone-top .seat .accepted-pill,
+  .zone-side .seat .accepted-pill {
+    font-size: 0.52rem;
+    padding: 1px 5px;
+    top: -9px;
+    animation: none;
+  }
+
+  .seat.active-turn {
+    transform: none;
+  }
+
+  /* Top row: small chips side by side */
+  .zone-top {
+    gap: 4px;
+    flex-wrap: wrap;
+    justify-content: center;
+  }
+
+  .zone-top .seat {
+    flex: 0 1 70px !important;
+    max-width: 76px !important;
+  }
+
+  /* Real seating around the rug: sides stay beside the center table */
+  .square-middle,
+  .square-middle.no-left {
+    grid-template-columns: 72px 1fr 72px !important;
+    gap: 4px !important;
+    align-items: center;
+  }
+
+  .square-middle.no-left {
+    grid-template-columns: 72px 1fr !important;
+  }
+
+  .square-middle.no-sides {
+    grid-template-columns: 1fr !important;
+  }
+
+  .square-middle .center-table {
+    grid-column: auto !important;
+    order: 0 !important;
+  }
+
+  #zone-right, #zone-left {
+    order: 0 !important;
+    gap: 5px;
+  }
+
+  /* Compact center rug */
+  .center-table {
+    padding: 5px 6px;
+    gap: 4px;
+    min-height: 0;
+    border-radius: 10px;
+  }
+
+  .status-strip {
+    gap: 3px;
+    margin-bottom: 2px;
+  }
+
+  .status-chip {
+    padding: 2px 6px;
+    font-size: 0.6rem;
+  }
+
+  .pot-label {
+    font-size: 0.6rem;
+  }
+
+  .pot-value {
+    font-size: 1.05rem;
+  }
+
+  .panel {
+    padding: 6px;
+  }
+
+  .panel h3 {
+    font-size: 0.78rem;
+    margin-bottom: 4px;
+  }
+
+  .result-row {
+    font-size: 0.66rem;
+    padding: 4px 6px;
+  }
+
+  .madaqish-spread {
+    padding: 6px;
+    gap: 6px;
+  }
+
+  .winner-emblem {
+    font-size: 0.8rem;
+    padding: 5px 8px;
+  }
+
+  .spread-grid {
+    grid-template-columns: 1fr 1fr !important;
+    gap: 4px;
+  }
+
+  .spread-hand-card {
+    padding: 4px;
+    gap: 2px;
+  }
+
+  .spread-player-title,
+  .spread-hand-name {
+    font-size: 0.6rem;
+  }
+
+  .madaqish-spread .card {
+    width: 26px !important;
+    height: 38px !important;
+    border-radius: 4px;
+  }
+
+  .madaqish-spread .card span:first-child { font-size: 0.68rem !important; }
+  .madaqish-spread .card span:last-child { font-size: 0.72rem !important; }
+
+  .madaqish-spread .cards-row {
+    gap: 2px;
+  }
+
+  /* --- Your own seat: compact but cards still clear --- */
+  .seat-bottom {
+    padding: 4px 6px 5px !important;
+  }
+
+  .seat-bottom .seat-header {
+    margin-bottom: 2px;
+  }
+
+  .seat-bottom .player-meta {
+    font-size: 0.6rem;
+    margin-bottom: 3px;
+  }
+
+  .seat-bottom .card {
+    width: 54px !important;
+    max-width: 54px !important;
+    height: 72px !important;
+    border-radius: 7px;
+  }
+
+  .seat-bottom .card span:first-child { font-size: 1.2rem !important; }
+  .seat-bottom .card span:last-child { font-size: 1.3rem !important; }
+
+  .seat-bottom .cards-row {
+    gap: 5px;
+  }
+
+  /* --- Ranking: one thin strip, tiny chips --- */
+  .live-ranking-panel {
+    flex-direction: row;
+    align-items: center;
+    padding: 3px 5px;
+    gap: 4px;
+    margin-top: 3px;
+    border-radius: 8px;
+    border-width: 1px;
+  }
+
+  .ranking-header h4 {
+    font-size: 0;
+    border: none;
+    padding: 0;
+  }
+
+  .ranking-header h4::before {
+    content: '🏆';
+    font-size: 0.75rem;
+  }
+
+  .rank-item {
+    padding: 1px 5px;
+    font-size: 0.58rem;
+    border-radius: 6px;
+  }
+
+  .rank-item .avatar-circle {
+    display: none;
+  }
+
+  .rank-pos {
+    min-width: 12px;
+  }
+
+  .rank-name {
+    max-width: 44px;
+  }
+
+  .rank-money {
+    font-size: 0.58rem;
+  }
+
+  /* --- Power cards dock: tiny row --- */
+  .power-cards-dock {
+    flex-direction: row;
+    align-items: center;
+    padding: 3px 5px;
+    margin-top: 3px;
+    border-width: 1px;
+  }
+
+  .dock-title {
+    font-size: 0.6rem;
+    border: none;
+    padding: 0;
+    white-space: nowrap;
+  }
+
+  .pcard,
+  .pcard.pcard-art {
+    min-width: 46px !important;
+    max-width: 50px !important;
+  }
+
+  .pcard-art-badge {
+    display: none;
+  }
+
+  /* --- Tashriyah offers list: small --- */
+  .tashriyah-drawer {
+    max-height: 26dvh;
+    padding: 5px;
+    gap: 4px;
+  }
+
+  .tashriyah-drawer.with-bottom-box {
+    bottom: 96px;
+    max-height: 22dvh;
+  }
+
+  .drawer-header h3 {
+    font-size: 0.7rem;
+  }
+
+  .budget-line {
+    font-size: 0.62rem;
+  }
+
+  .notif-card {
+    padding: 4px 6px;
+    gap: 3px;
+  }
+
+  .notif-top {
+    font-size: 0.66rem;
+  }
+
+  .notif-bet,
+  .notif-status {
+    font-size: 0.6rem;
+    padding: 2px 5px;
+  }
+
+  .notif-stepper {
+    gap: 3px;
+  }
+
+  .notif-stepper input {
+    min-width: 50px;
+    padding: 2px;
+    font-size: 0.66rem;
+  }
+
+  .notif-btn-row {
+    gap: 4px;
+  }
+
+  .notif-btn-row .btn,
+  .btn-sm,
+  .notif-stepper .btn {
+    padding: 3px 6px !important;
+    font-size: 0.62rem !important;
+    border-radius: 5px;
+  }
+
+  #btn-trigger-madaqish {
+    padding: 5px 8px;
+    font-size: 0.72rem;
+  }
+
+  /* --- My offer box (bottom-right): one compact block --- */
+  .my-offer-box {
+    padding: 5px 7px;
+    gap: 4px;
+  }
+
+  .my-offer-header h4 {
+    font-size: 0.68rem;
+  }
+
+  .my-offer-status {
+    font-size: 0.6rem;
+  }
+
+  .my-offer-box .notif-stepper input {
+    font-size: 0.66rem;
+  }
+
+  #btn-my-send-offer,
+  #btn-my-accept,
+  #btn-my-reject {
+    padding: 4px 6px !important;
+    font-size: 0.64rem !important;
+  }
+
+  /* --- Betting bar: slim --- */
+  .controls-bar {
+    padding: 4px;
+    gap: 4px;
+  }
+
+  .bet-rule-hint {
+    font-size: 0.6rem;
+  }
+
+  .bet-input-group input {
+    padding: 3px;
+    font-size: 0.74rem;
+    max-width: 84px;
+  }
+
+  .controls-bar .btn {
+    padding: 4px 7px !important;
+    font-size: 0.66rem !important;
+  }
+
+  .turn-toast {
+    font-size: 0.72rem;
+    padding: 4px 10px;
+    top: 44px;
+  }
+}
+
+
+/* ==========================================================================
+   BOT PERSONALITY TAGS, GRUDGE BADGE, LOST-TASHRIYAH PILL & MOBILE REFINEMENTS
+   ========================================================================== */
+.mini-tag.tag-persona {
+  background: rgba(255, 255, 255, 0.12);
+  border: 1px solid rgba(243, 198, 105, 0.45);
+  color: #ffe082;
+}
+
+.mini-tag.tag-grudge {
+  background: linear-gradient(135deg, #b71c1c, #e53935);
+  color: #fff;
+  box-shadow: 0 0 8px rgba(229, 57, 53, 0.7);
+}
+
+.accepted-pill.lost-tashriyah-pill {
+  background: linear-gradient(90deg, #5d4037, #8d6e63);
+  border-color: #ef9a9a;
+  color: #ffcdd2;
+  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.6);
+}
+
+@media (max-width: 768px) {
+  .zone-top .seat .seat-role-badge,
+  .zone-side .seat .seat-role-badge {
+    display: none !important;
+  }
+
+  .table-arena {
+    justify-content: space-between;
+  }
+
+  .zone-top .seat .avatar-circle.sm,
+  .zone-side .seat .avatar-circle.sm {
+    width: 18px !important;
+    height: 18px !important;
+  }
+
+  .zone-top .seat,
+  .zone-side .seat {
+    padding: 2px 4px !important;
+  }
+
+  .square-middle {
+    grid-template-columns: 66px 1fr 66px !important;
+  }
+
+  .square-middle.no-left {
+    grid-template-columns: 66px 1fr !important;
+  }
+
+  #btn-my-force-madaqish {
+    padding: 4px 6px !important;
+    font-size: 0.64rem !important;
+  }
+}
+
+
+@media (max-width: 768px) {
+  .tashriyah-drawer {
+    left: 8px !important;
+    right: 8px !important;
+    width: auto !important;
+    max-width: calc(100vw - 16px) !important;
+    bottom: 134px !important;
+    max-height: 25dvh !important;
+  }
+
+  .tashriyah-drawer.with-bottom-box {
+    bottom: 102px !important;
+    max-height: 21dvh !important;
+  }
+
+  .my-offer-box {
+    left: 8px !important;
+    right: 8px !important;
+    width: auto !important;
+    max-width: calc(100vw - 16px) !important;
+  }
+}
