@@ -105,7 +105,7 @@ const server = http.createServer((req, res) => {
 // --- WebSocket Server ---
 const wss = new WebSocketServer({ server });
 const rooms = new Map();
-const BOT_AVATARS = ['av1', 'av2', 'av5', 'av6', 'av7', 'av8', 'av3', 'av4', 'av9', 'av10', 'av11', 'av12'];
+const BOT_AVATARS = ['av1', 'av2', 'av5', 'av6', 'av7', 'av8', 'av13', 'av14', 'av15', 'av16', 'av17', 'av3', 'av4', 'av9', 'av10', 'av11', 'av12'];
 
 function send(ws, type, payload = {}) {
   if (ws && ws.readyState === 1) {
@@ -166,7 +166,7 @@ function awardOnlineRewardsIfFinished(room) {
   }
 }
 
-function sanitizeGameForPlayer(game, playerId) {
+function sanitizeGameForPlayer(game, playerId, hostId = null) {
   const revealAll = game.phase === 'MADAQISH' || game.phase === 'MADAQISH_CHOICE' || game.phase === 'PAYOUT' || game.phase === 'GAME_OVER';
   const showAllBalances = game.settings?.showBalances !== false || game.phase === 'GAME_OVER';
   const pendingChoice = game.pendingMadaqishChoice
@@ -194,6 +194,7 @@ function sanitizeGameForPlayer(game, playerId) {
     lastResults: game.lastResults,
     settings: game.settings,
     turnDeadline: game.turnDeadline || null,
+    hostId,
     myId: playerId,
     players: game.players.map(p => ({
       ...p,
@@ -218,10 +219,11 @@ function scheduleTurnTimeout(room) {
     return;
   }
   const current = game.players[game.currentTurnIndex];
-  if (!current || current.isBot) {
+  if (!current || current.eliminated) {
     game.turnDeadline = null;
     return;
   }
+  // Give BOTH human players AND bots the exact same turn countdown timer!
   const extraDealWait = game.highestBet === 0 ? 2000 : 0;
   game.turnDeadline = Date.now() + sec * 1000 + extraDealWait;
   room.turnTimer = setTimeout(() => {
@@ -242,7 +244,7 @@ function broadcastGameState(room) {
   awardOnlineRewardsIfFinished(room);
   scheduleTurnTimeout(room);
   for (const m of room.members) {
-    send(m.ws, 'game_state', { state: sanitizeGameForPlayer(room.game, m.playerId) });
+    send(m.ws, 'game_state', { state: sanitizeGameForPlayer(room.game, m.playerId, room.hostId) });
   }
 }
 
@@ -254,7 +256,10 @@ function scheduleRoomBotTurn(room) {
   if (game.phase === 'BETTING') {
     const current = game.players[game.currentTurnIndex];
     if (current && current.isBot) {
-      const delayMs = game.highestBet === 0 ? 2200 : 950;
+      const sec = Number(game.settings?.turnTimerSeconds || 0);
+      const baseDelay = game.highestBet === 0 ? 2400 : 1250;
+      const maxAllowed = sec > 0 ? Math.max(700, sec * 1000 - 500 + (game.highestBet === 0 ? 1800 : 0)) : baseDelay;
+      const delayMs = Math.min(baseDelay, maxAllowed);
       room.botTimer = setTimeout(() => {
         if (maybeBotUsePowerCard(game, current)) {
           broadcastGameState(room);
@@ -461,7 +466,7 @@ wss.on('connection', (ws) => {
       existing.avatar = ws.playerAvatar || existing.avatar;
       ws.roomCode = code;
       if (room.game) {
-        return send(ws, 'game_state', { state: sanitizeGameForPlayer(room.game, ws.playerId) });
+        return send(ws, 'game_state', { state: sanitizeGameForPlayer(room.game, ws.playerId, room.hostId) });
       }
       return broadcastRoomLobby(room);
     }
@@ -495,7 +500,7 @@ wss.on('connection', (ws) => {
         existing.ws = ws;
         ws.roomCode = code;
         if (room.game) {
-          return send(ws, 'game_state', { state: sanitizeGameForPlayer(room.game, ws.playerId) });
+          return send(ws, 'game_state', { state: sanitizeGameForPlayer(room.game, ws.playerId, room.hostId) });
         }
         return broadcastRoomLobby(room);
       }
@@ -509,6 +514,33 @@ wss.on('connection', (ws) => {
 
     const room = rooms.get(ws.roomCode);
     if (!room) return;
+
+    if (type === 'kick_player') {
+      if (room.hostId !== ws.playerId) return;
+      const targetId = String(msg.targetId || '').trim();
+      if (!targetId || targetId === ws.playerId) return;
+
+      const memberIdx = room.members.findIndex(m => m.playerId === targetId);
+      if (memberIdx !== -1) {
+        const kickedMember = room.members[memberIdx];
+        room.members.splice(memberIdx, 1);
+        if (kickedMember.ws) {
+          kickedMember.ws.roomCode = null;
+          send(kickedMember.ws, 'kicked_from_room', { message: '🚫 تم طردك من الغرفة بواسطة المضيف' });
+        }
+      }
+
+      if (!room.game) {
+        broadcastRoomLobby(room);
+      } else {
+        const res = room.game.kickPlayer(targetId);
+        if (res.ok) {
+          broadcastGameState(room);
+          scheduleRoomBotTurn(room);
+        }
+      }
+      return;
+    }
 
     if (type === 'start_game') {
       if (room.hostId !== ws.playerId) return;

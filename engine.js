@@ -557,8 +557,8 @@ export class MadaqishGame {
 
       if (!player.spiedIntel) player.spiedIntel = {};
       player.spiedIntel[target.id] = { cards: revealedCards, full: count === 4 };
-      this.addGrudge(target.id, player.id, 2);
 
+      // Secret spy intel: ONLY the spy caster sees the revealed cards (target is NOT notified!)
       this.pushPrivateEvent(player.id, {
         kind: 'spy_reveal',
         card: cardVisual,
@@ -567,16 +567,6 @@ export class MadaqishGame {
         targetName: target.name,
         cards: revealedCards,
         message: `كشفت أوراق ${target.name}: ${cardsText}`
-      });
-
-      // Notify ONLY the spied-upon target which cards were exposed!
-      this.pushPrivateEvent(target.id, {
-        kind: 'spied_alert',
-        card: cardVisual,
-        spyName: player.name,
-        title: '⚠️ تم التجسس عليك!',
-        cards: revealedCards,
-        message: `تم كشف ${count === 4 ? 'أوراقك كاملة' : 'ورقتين من يدك'}: ${cardsText}`
       });
       return { ok: true };
     }
@@ -1017,6 +1007,106 @@ export class MadaqishGame {
         }
       }
     }
+  }
+
+  kickPlayer(targetId) {
+    const target = this.players.find(p => p.id === targetId);
+    if (!target || target.eliminated) {
+      return { ok: false, error: 'اللاعب غير موجود أو مطرود مسبقاً' };
+    }
+
+    const wasCurrentTurn = this.players[this.currentTurnIndex]?.id === targetId;
+    const wasMusharrih = this.musharrihId === targetId;
+
+    target.eliminated = true;
+    target.folded = true;
+    target.settled = false;
+    target.balance = 0;
+    target.currentBet = 0;
+    target.hasActedInBetting = true;
+    target.lastAction = '🚫 مطرود';
+    delete this.tashriyahOffers[targetId];
+    this.roundLog.push(`🚫 تم طرد ${target.name} من القيم بواسطة الليدر!`);
+
+    const active = this.getActivePlayers();
+    if (active.length < 2) {
+      this.phase = 'GAME_OVER';
+      const survivor = active[0];
+      if (survivor) {
+        this.lastResults = {
+          winners: [survivor.id],
+          type: 'FOLD_WIN',
+          matchWinnerId: survivor.id,
+          matchWinnerName: survivor.name,
+          details: [{ id: survivor.id, name: survivor.name, net: 0, status: '🏆 فاز بالقيم بعد طرد الخصوم' }],
+          showdownHands: []
+        };
+      }
+      return { ok: true };
+    }
+
+    if (this.phase === 'BETTING') {
+      if (wasMusharrih) {
+        const remainingBettors = this.getInRoundPlayers().filter(p => p.currentBet > 0);
+        if (remainingBettors.length > 0) {
+          const top = [...remainingBettors].sort((a, b) => b.currentBet - a.currentBet)[0];
+          this.musharrihId = top.id;
+          this.highestBet = top.currentBet;
+        } else {
+          this.musharrihId = null;
+          this.highestBet = 0;
+        }
+      }
+      if (wasCurrentTurn) {
+        const nextIdx = this.nextBettingPlayerIndex(this.currentTurnIndex);
+        if (nextIdx === -1) {
+          const inRound = this.getInRoundPlayers();
+          if (inRound.length <= 1) {
+            if (inRound[0]) inRound[0].balance += inRound[0].currentBet;
+            this.lastResults = {
+              winners: inRound[0] ? [inRound[0].id] : [],
+              type: 'FOLD_WIN',
+              details: inRound[0] ? [{ id: inRound[0].id, name: inRound[0].name, net: 0, status: 'فاز بالانسحاب' }] : [],
+              showdownHands: []
+            };
+            this.finishRoundCleanup();
+          } else {
+            this.startTashriyah();
+          }
+        } else {
+          this.currentTurnIndex = nextIdx;
+        }
+      }
+    } else if (this.phase === 'TASHRIYAH') {
+      const inRound = this.getInRoundPlayers();
+      if (inRound.length <= 1) {
+        if (inRound[0]) inRound[0].balance += inRound[0].currentBet;
+        this.lastResults = {
+          winners: inRound[0] ? [inRound[0].id] : [],
+          type: 'FOLD_WIN',
+          details: inRound[0] ? [{ id: inRound[0].id, name: inRound[0].name, net: 0, status: 'فاز بعد طرد الخصم' }] : [],
+          showdownHands: []
+        };
+        this.finishRoundCleanup();
+      } else {
+        if (wasMusharrih) {
+          const top = [...inRound].sort((a, b) => b.currentBet - a.currentBet)[0];
+          this.musharrihId = top.id;
+          this.highestBet = top.currentBet;
+          top.settled = false;
+        }
+        const unsettled = inRound.filter(p => p.id !== this.musharrihId && !p.settled);
+        if (unsettled.length === 0) {
+          this.resolvePayouts([], true);
+        }
+      }
+    } else if (this.phase === 'MADAQISH_CHOICE' && this.pendingMadaqishChoice?.winnerId === targetId) {
+      const pending = this.pendingMadaqishChoice;
+      this.pendingMadaqishChoice = null;
+      this.resolvePayouts(pending.winnerIds, false, pending.evaluations, pending.ownBet);
+    }
+
+    return { ok: true };
   }
 
   finishRoundCleanup() {
