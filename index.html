@@ -62,72 +62,160 @@
           <button id="btn-edit-profile" class="btn btn-secondary menu-btn">✏️ تغيير الاسم والشخصية</button>
         </div>
 
-        <!-- Sub-view: Create Room (With Host Settings) -->
+        <!-- Sub-view: Create Room (Clean Rectangular Settings on PC, Compact on Mobile) -->
         <div id="view-create-room" class="menu-view hidden">
-          <div class="lobby-box settings-box">
-            <h4>⚙️ إعدادات الغرفة والقيم</h4>
-            <div class="settings-grid">
-              <div class="setting-item">
-                <label for="room-max-players">عدد اللاعبين (2-13)</label>
-                <input id="room-max-players" type="number" min="2" max="13" value="4" />
+          <div class="pro-settings-wrap">
+            <div class="pro-settings-header">
+              <span>إعدادات الغرفة والقيم</span>
+              <span class="pro-settings-badge">تخصيص القواعد</span>
+            </div>
+
+            <div class="pro-sections-grid">
+              <!-- Section 1: Basic Room & Balance Rules -->
+              <div class="pro-sec-card">
+                <div class="pro-sec-title">الإعدادات الأساسية</div>
+                <div class="settings-grid pro-num-grid">
+                  <div class="setting-item pro-num-box">
+                    <label for="room-max-players">عدد اللاعبين (2-13)</label>
+                    <input id="room-max-players" type="number" min="2" max="13" value="4" />
+                  </div>
+                  <div class="setting-item pro-num-box">
+                    <label for="set-starting-balance">المبلغ الابتدائي</label>
+                    <input id="set-starting-balance" type="number" step="5000" min="1000" max="1000000" value="50000" />
+                  </div>
+                  <div class="setting-item pro-num-box">
+                    <label for="set-min-step">أقل مزايدة (المضاعفات)</label>
+                    <input id="set-min-step" type="number" step="500" min="100" max="50000" value="1000" />
+                  </div>
+                  <div class="setting-item pro-num-box">
+                    <label for="set-win-target">هدف الفوز (0 = إقصاء)</label>
+                    <input id="set-win-target" type="number" step="10000" min="0" value="100000" />
+                  </div>
+                  <div class="setting-item pro-num-box">
+                    <label for="set-turn-timer">وقت الدور (ثانية / 0=مفتوح)</label>
+                    <input id="set-turn-timer" type="number" step="5" min="0" max="120" value="20" />
+                  </div>
+                  <div class="setting-item pro-num-box">
+                    <label for="set-max-rounds">حد الجولات (0 = مفتوح)</label>
+                    <input id="set-max-rounds" type="number" min="0" max="100" value="0" />
+                  </div>
+                </div>
               </div>
-              <div class="setting-item">
-                <label for="set-starting-balance">المبلغ الابتدائي</label>
-                <input id="set-starting-balance" type="number" step="5000" min="1000" max="1000000" value="50000" />
+
+              <!-- Section 2: Display & Majlis Options -->
+              <div class="pro-sec-card">
+                <div class="pro-sec-title">العرض والمجلس</div>
+                <div class="pro-toggle-list">
+                  <label class="pro-toggle-row">
+                    <div class="pro-toggle-info">
+                      <span class="pro-toggle-name">إظهار فلوس الجميع</span>
+                      <span class="pro-toggle-desc">عرض أرصدة اللاعبين طوال القيم أو إخفاؤها عن الخصوم</span>
+                    </div>
+                    <input id="set-show-balances" type="checkbox" class="pro-switch" checked />
+                  </label>
+                  <label class="pro-toggle-row">
+                    <div class="pro-toggle-info">
+                      <span class="pro-toggle-name">لوحة ترتيب الفلوس</span>
+                      <span class="pro-toggle-desc">قائمة جانبية توضح ترتيب اللاعبين حسب الرصيد أثناء اللعب</span>
+                    </div>
+                    <input id="set-show-ranking" type="checkbox" class="pro-switch" checked />
+                  </label>
+                  <label class="pro-toggle-row">
+                    <div class="pro-toggle-info">
+                      <span class="pro-toggle-name">الفرصة الثانية (+1,000)</span>
+                      <span class="pro-toggle-desc">منح 1,000 مجانية مرة واحدة عند وصول الرصيد للصفر</span>
+                    </div>
+                    <input id="set-second-chance" type="checkbox" class="pro-switch" checked />
+                  </label>
+                  <label class="pro-toggle-row">
+                    <div class="pro-toggle-info">
+                      <span class="pro-toggle-name">إكمال المقاعد ببوتات</span>
+                      <span class="pro-toggle-desc">تعبئة الأماكن الشاغرة بلاعبين ذكاء اصطناعي عند البدء</span>
+                    </div>
+                    <input id="room-fill-bots" type="checkbox" class="pro-switch" checked />
+                  </label>
+                </div>
               </div>
-              <div class="setting-item">
-                <label for="set-min-step">أقل مزايدة (المضاعفات)</label>
-                <input id="set-min-step" type="number" step="500" min="100" max="50000" value="1000" />
+
+              <!-- Section 3: Enhanced Mode & Power Cards -->
+              <div class="pro-sec-card pro-sec-enhanced">
+                <div class="pro-sec-title">طور مداقش مطوّر والكروت</div>
+                <div class="pro-toggle-list">
+                  <label class="pro-toggle-row">
+                    <div class="pro-toggle-info">
+                      <span class="pro-toggle-name">تفعيل طور مداقش مطوّر</span>
+                      <span class="pro-toggle-desc">إضافة كروت القوى (التجسس، الحماية، التخريب، الدبل، النجاة)</span>
+                    </div>
+                    <input id="set-enhanced-mode" type="checkbox" class="pro-switch" />
+                  </label>
+                  <label class="pro-toggle-row">
+                    <div class="pro-toggle-info">
+                      <span class="pro-toggle-name">اختيار فلوس الخصم بعد الفوز</span>
+                      <span class="pro-toggle-desc">تخيير الفائز بالمداقش بين ربحه أو أخذ فلوس رهان الخصم</span>
+                    </div>
+                    <input id="set-allow-prize-choice" type="checkbox" class="pro-switch" checked />
+                  </label>
+                  <div class="pro-select-row">
+                    <div class="pro-toggle-info">
+                      <span class="pro-toggle-name">توقيت ظهور الكروت للجميع</span>
+                      <span class="pro-toggle-desc">تحديد متى يشاهد اللاعبون أنيميشن الكرت المستخدم</span>
+                    </div>
+                    <select id="set-card-reveal-timing" class="pro-select">
+                      <option value="madaqish" selected>عند بدء المداقش</option>
+                      <option value="immediate">أول ما يُستخدم الكرت</option>
+                    </select>
+                  </div>
+                </div>
+
+                <!-- Per-Card Enable/Disable & Rarity Override Editor -->
+                <div id="card-config-section" class="card-config-section hidden">
+                  <div class="card-config-title">تخصيص الكروت (تفعيل/إلغاء وتغيير الندرة)</div>
+                  <div id="card-config-list" class="card-config-list"></div>
+                </div>
               </div>
-              <div class="setting-item">
-                <label for="set-win-target">مبلغ الفوز بالقيم (0 = إقصاء الكل)</label>
-                <input id="set-win-target" type="number" step="10000" min="0" value="100000" />
-              </div>
-              <div class="setting-item">
-                <label for="set-turn-timer">وقت الدور بالثواني (0 = مفتوح)</label>
-                <input id="set-turn-timer" type="number" step="5" min="0" max="120" value="20" />
-              </div>
-              <div class="setting-item">
-                <label for="set-max-rounds">حد الجولات (0 = مفتوح)</label>
-                <input id="set-max-rounds" type="number" min="0" max="100" value="0" />
+
+              <!-- Section 4: Advanced Rules (Ties, Fold Wins, Cancel Round Vote) -->
+              <div class="pro-sec-card">
+                <div class="pro-sec-title">إعدادات متقدمة</div>
+                <div class="pro-toggle-list">
+                  <div class="pro-select-row">
+                    <div class="pro-toggle-info">
+                      <span class="pro-toggle-name">عند تشابه الأوراق (التعادل)</span>
+                      <span class="pro-toggle-desc">كيف يُحسم الرهان إذا تساوت أقوى يدين بالمداقش</span>
+                    </div>
+                    <select id="set-tie-rule" class="pro-select">
+                      <option value="win_all" selected>الكل يأخذ فلوسه (ربح)</option>
+                      <option value="zero">صفرية (استرجاع الرهان فقط)</option>
+                      <option value="lose_all">خسارة للجميع</option>
+                    </select>
+                  </div>
+                  <div class="pro-select-row">
+                    <div class="pro-toggle-info">
+                      <span class="pro-toggle-name">إذا محد دخل الجولة</span>
+                      <span class="pro-toggle-desc">إذا انسحب الجميع وبقي لاعب واحد بالمزايدة</span>
+                    </div>
+                    <select id="set-no-challenger" class="pro-select">
+                      <option value="win" selected>يأخذ الفلوس (الربح)</option>
+                      <option value="refund">لا، يسترجع رهانه فقط</option>
+                    </select>
+                  </div>
+                  <label class="pro-toggle-row">
+                    <div class="pro-toggle-info">
+                      <span class="pro-toggle-name">التصويت لإلغاء الجولة</span>
+                      <span class="pro-toggle-desc">إذا وافقت الأغلبية تلغى الجولة ويرجع كل شيء لما قبلها</span>
+                    </div>
+                    <input id="set-allow-cancel-vote" type="checkbox" class="pro-switch" checked />
+                  </label>
+                </div>
               </div>
             </div>
 
-            <div class="settings-checks">
-              <label class="checkbox-line">
-                <input id="set-enhanced-mode" type="checkbox" />
-                ⚡ تفعيل طور مداقش مطوّر (كروت القوى + اختيار الجائزة)
-              </label>
-              <label class="checkbox-line">
-                <input id="set-show-balances" type="checkbox" checked />
-                إظهار فلوس الجميع للكل (عند الإلغاء تكون مخفية 🔒)
-              </label>
-              <label class="checkbox-line">
-                <input id="set-show-ranking" type="checkbox" checked />
-                إظهار شاشة ترتيب أعلى الفلوس أثناء اللعب 🏆
-              </label>
-              <label class="checkbox-line">
-                <input id="set-second-chance" type="checkbox" checked />
-                تفعيل الفرصة الثانية عند الصفر (+1,000)
-              </label>
-              <label class="checkbox-line">
-                <input id="room-fill-bots" type="checkbox" checked />
-                إكمال المقاعد الفاضية ببوتات عند البدء
-              </label>
-            </div>
-
-            <!-- Per-Card Enable/Disable & Rarity Override Editor (Shown when Enhanced Mode is checked) -->
-            <div id="card-config-section" class="card-config-section hidden">
-              <div class="card-config-title">🃏 تخصيص الكروت (تفعيل/إلغاء وتغيير الندرة)</div>
-              <div id="card-config-list" class="card-config-list"></div>
-            </div>
-
-            <div class="create-room-actions">
-              <button id="btn-create-room" class="btn btn-primary" style="width: 100%;">🌐 إنشاء غرفة أونلاين بهذه الإعدادات</button>
-              <button id="btn-start-custom-offline" class="btn btn-warning" style="width: 100%;">🎮 بدء لعب سريع ضد البوتات بهذه الإعدادات</button>
+            <div class="create-room-actions pro-actions-row">
+              <button id="btn-create-room" class="btn btn-primary">إنشاء غرفة أونلاين بهذه الإعدادات</button>
+              <button id="btn-start-custom-offline" class="btn btn-warning">بدء لعب سريع ضد البوتات</button>
+              <button class="btn btn-secondary btn-back-menu">العودة للقائمة الرئيسية</button>
             </div>
           </div>
-          <button class="btn btn-secondary btn-back-menu" style="width: 100%;">↩ العودة للقائمة الرئيسية</button>
         </div>
 
         <!-- Sub-view: Join Room -->
@@ -212,8 +300,12 @@
       <span id="top-points" class="currency-pill points">⭐ 0</span>
     </div>
     <div class="top-actions">
-      <button id="btn-open-menu" class="btn btn-secondary">🏠 القائمة والإحصائيات</button>
-      <button id="btn-sound" class="btn btn-secondary" title="تبديل الصوت">🔊 الصوت: شغال</button>
+      <button id="btn-vote-cancel" class="btn btn-secondary hidden" title="التصويت لإلغاء الجولة بعد المداقش وإرجاع كل شيء">🗳️ إلغاء الجولة</button>
+      <button id="btn-host-punish-menu" class="btn btn-warning hidden" title="معاقبة لاعب بكرت أصفر">🟨 معاقبة</button>
+      <button id="btn-host-kick-menu" class="btn btn-danger hidden" title="طرد لاعب من الجلسة">🚫 طرد</button>
+      <button id="btn-toggle-log" class="btn btn-secondary" title="إظهار أو إخفاء شات أحداث اللعبة">📜 إخفاء الأحداث</button>
+      <button id="btn-open-menu" class="btn btn-secondary">🏠 القائمة</button>
+      <button id="btn-sound" class="btn btn-secondary" title="تبديل الصوت">🔊 الصوت</button>
       <button id="btn-new-game" class="btn btn-secondary">لعبة جديدة</button>
     </div>
   </header>
@@ -267,6 +359,15 @@
       <div class="cinema-foil-sheen"></div>
     </div>
     <div id="reward-fly-desc" class="reward-fly-desc"></div>
+  </div>
+
+  <!-- Center Yellow Card Referee Penalty Overlay -->
+  <div id="yellow-card-stage" class="yellow-card-stage hidden">
+    <div class="yellow-card-box">
+      <div class="yellow-card-rect"></div>
+      <div id="yellow-card-actor" class="yellow-card-actor"></div>
+      <div id="yellow-card-detail" class="yellow-card-detail"></div>
+    </div>
   </div>
 
   <!-- Interactive Modal for Card Targets, Spy Intel & Madaqish Prize Choice -->
@@ -361,6 +462,8 @@
       <button id="btn-step-down" class="btn btn-step">-1,000</button>
       <input id="bet-amount-input" type="number" step="1000" min="1000" value="1000" />
       <button id="btn-step-up" class="btn btn-step">+1,000</button>
+      <button id="btn-step-up-5k" class="btn btn-step">+5,000</button>
+      <button id="btn-step-up-10k" class="btn btn-step">+10,000</button>
     </div>
     <button id="btn-bet" class="btn btn-primary">⬆️ زيادة المزايدة</button>
     <button id="btn-allin" class="btn btn-warning">🔥 All-in (بجميع فلوسي)</button>

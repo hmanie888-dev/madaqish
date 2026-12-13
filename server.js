@@ -189,11 +189,15 @@ function sanitizeGameForPlayer(game, playerId, hostId = null) {
     tashriyahBlocked: Boolean(game.tashriyahBlocked),
     pendingMadaqishChoice: pendingChoice,
     lastCardEvent: game.lastCardEvent || null,
+    lastYellowCardEvent: game.lastYellowCardEvent || null,
+    madaqishCardEvents: game.madaqishCardEvents || [],
     myPrivateEvents: (game.privateCardEvents && game.privateCardEvents[playerId]) || [],
     roundLog: game.roundLog,
     lastResults: game.lastResults,
     settings: game.settings,
     turnDeadline: game.turnDeadline || null,
+    cancelVotes: game.cancelVotes || [],
+    cancelVotesRequired: Math.max(1, Math.floor(game.players.filter(p => !p.eliminated && !p.isBot).length / 2) + 1),
     hostId,
     myId: playerId,
     players: game.players.map(p => ({
@@ -261,15 +265,14 @@ function scheduleRoomBotTurn(room) {
       const maxAllowed = sec > 0 ? Math.max(700, sec * 1000 - 500 + (game.highestBet === 0 ? 1800 : 0)) : baseDelay;
       const delayMs = Math.min(baseDelay, maxAllowed);
       room.botTimer = setTimeout(() => {
-        if (maybeBotUsePowerCard(game, current)) {
-          broadcastGameState(room);
-          room.botTimer = setTimeout(() => scheduleRoomBotTurn(room), 1800);
-          return;
-        }
-        const decision = decideBotBet(game, current);
-        game.placeBet(current.id, decision.action, decision.amount || 0);
-        if (decision.flavor && current.lastAction) {
-          current.lastAction = `${current.lastAction} • ${decision.flavor}`;
+        maybeBotUsePowerCard(game, current);
+        // Check if escape_gold already folded & advanced turn
+        if (game.phase === 'BETTING' && game.players[game.currentTurnIndex]?.id === current.id) {
+          const decision = decideBotBet(game, current);
+          game.placeBet(current.id, decision.action, decision.amount || 0);
+          if (decision.flavor && current.lastAction) {
+            current.lastAction = `${current.lastAction} • ${decision.flavor}`;
+          }
         }
         broadcastGameState(room);
         scheduleRoomBotTurn(room);
@@ -277,11 +280,11 @@ function scheduleRoomBotTurn(room) {
     }
   } else if (game.phase === 'TASHRIYAH') {
     room.botTimer = setTimeout(() => {
-      // 1. Bots smartly activate earned Power Cards (with pause for cinematic 3D showcase)
+      // 1. Bots smartly arm earned Power Cards (revealed when Madaqish begins!)
       for (const p of game.getInRoundPlayers()) {
         if (p.isBot && maybeBotUsePowerCard(game, p)) {
           broadcastGameState(room);
-          room.botTimer = setTimeout(() => scheduleRoomBotTurn(room), 2700);
+          room.botTimer = setTimeout(() => scheduleRoomBotTurn(room), 550);
           return;
         }
       }
@@ -607,6 +610,16 @@ wss.on('connection', (ws) => {
       scheduleRoomBotTurn(room);
     } else if (type === 'choose_madaqish_prize') {
       const res = game.chooseMadaqishPrize(ws.playerId, msg.choiceType, msg.targetLoserId || null);
+      if (!res.ok) return send(ws, 'game_error', { error: res.error });
+      broadcastGameState(room);
+    } else if (type === 'vote_cancel_round') {
+      const res = game.voteCancelRound(ws.playerId);
+      if (!res.ok) return send(ws, 'game_error', { error: res.error });
+      broadcastGameState(room);
+      if (res.cancelled) scheduleRoomBotTurn(room);
+    } else if (type === 'issue_yellow_card') {
+      if (room.hostId !== ws.playerId) return;
+      const res = game.issueYellowCard(msg.targetId);
       if (!res.ok) return send(ws, 'game_error', { error: res.error });
       broadcastGameState(room);
     } else if (type === 'trigger_madaqish') {

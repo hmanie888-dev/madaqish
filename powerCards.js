@@ -26,7 +26,7 @@ export const CARD_CATALOG = [
     needsTarget: true,
     isPublic: false,
     weight: 30,
-    desc: 'يكشف ورقتين من خصم تختاره (ويصل إشعار للخصم بالورقتين)'
+    desc: 'يكشف ورقتين من خصم تختاره (سراً بدون علم الخصم)'
   },
   {
     key: 'spy_epic',
@@ -37,7 +37,7 @@ export const CARD_CATALOG = [
     needsTarget: true,
     isPublic: false,
     weight: 28,
-    desc: 'يكشف أوراق خصم تختاره كاملة (ويصل إشعار للخصم)'
+    desc: 'يكشف أوراق خصم تختاره كاملة (سراً بدون علم الخصم)'
   },
 
   // --- PROTECTION (الحماية) ---

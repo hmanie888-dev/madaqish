@@ -3288,12 +3288,21 @@ body {
     justify-content: flex-start;
   }
 
-  /* Hide non-essential clutter on phones */
-  .round-log,
+@media (max-width: 768px) {
+  /* Allow Events Chat (#round-log) to be shown/hidden by player on mobile too */
   .top-profile-mini,
   #btn-new-game {
     display: none !important;
   }
+
+  .round-log {
+    display: block !important;
+    max-height: 36px !important;
+    font-size: 0.58rem !important;
+    padding: 3px 6px !important;
+    line-height: 1.3 !important;
+  }
+}
 
   /* --- Tiny Opponent Seats: avatar + name + money only --- */
   .zone-top .seat,
@@ -3771,25 +3780,774 @@ body {
 }
 
 
+/* ==========================================================================
+   DESKTOP/SHARED HELPERS + MOBILE SEATS BET/CROWN, RIGHT OFFERS & COMPACT MODALS
+   ========================================================================== */
+.avatar-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.mob-crown-badge,
+.mob-entry-bet {
+  display: none;
+}
+
+.round-log.log-user-hidden {
+  display: none !important;
+}
+
+.btn-xs {
+  padding: 4px 8px;
+  font-size: 0.74rem;
+  border-radius: 6px;
+}
+
 @media (max-width: 768px) {
+  /* 1. Opponent Seats: Entry Bet Amount Under Photo/Name + Musharrih Crown */
+  .zone-top .seat.musharrih-seat::after,
+  .zone-side .seat.musharrih-seat::after {
+    content: none !important;
+    display: none !important;
+  }
+
+  .zone-top {
+    margin-top: 4px;
+    gap: 6px !important;
+  }
+
+  #zone-right,
+  #zone-left {
+    gap: 8px !important;
+  }
+
+  .zone-top .seat,
+  .zone-side .seat {
+    padding: 3px 4px !important;
+    margin-top: 3px;
+  }
+
+  .zone-top .seat .mob-crown-badge,
+  .zone-side .seat .mob-crown-badge,
+  .seat-bottom .mob-crown-badge {
+    display: inline-block;
+    position: absolute;
+    top: -6px;
+    right: -7px;
+    font-size: 0.62rem;
+    line-height: 1;
+    filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.9));
+    z-index: 4;
+    pointer-events: none;
+  }
+
+  .zone-top .seat .mob-entry-bet,
+  .zone-side .seat .mob-entry-bet {
+    display: inline-block;
+    font-size: 0.52rem;
+    font-weight: 800;
+    line-height: 1.15;
+    color: #ffe082;
+    background: rgba(212, 175, 55, 0.16);
+    border: 1px solid rgba(212, 175, 55, 0.36);
+    border-radius: 4px;
+    padding: 1px 4px;
+    margin-top: 1px;
+    max-width: 62px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  /* 2. Right-Docked Tashriyah Offers & Accept/Reject Panel Without Seat Overlap */
+  .game-screen.phase-tashriyah .table-arena {
+    padding-right: 168px !important;
+    padding-left: 4px !important;
+  }
+
+  .game-screen.phase-tashriyah .square-middle,
+  .game-screen.phase-tashriyah .square-middle.no-left,
+  .game-screen.phase-tashriyah .square-middle.no-sides {
+    display: flex !important;
+    flex-wrap: wrap !important;
+    justify-content: center !important;
+    gap: 4px !important;
+  }
+
+  .game-screen.phase-tashriyah #zone-right,
+  .game-screen.phase-tashriyah #zone-left {
+    flex-direction: row !important;
+    flex-wrap: wrap !important;
+    justify-content: center !important;
+    gap: 4px !important;
+  }
+
+  .game-screen.phase-tashriyah .zone-side .seat,
+  .game-screen.phase-tashriyah .zone-top .seat {
+    flex: 0 1 64px !important;
+    max-width: 68px !important;
+  }
+
+  .game-screen.phase-tashriyah .center-table {
+    width: 100% !important;
+    order: 2 !important;
+  }
+
+  .game-screen.phase-tashriyah .seat-bottom .card {
+    width: 44px !important;
+    max-width: 44px !important;
+    height: 60px !important;
+  }
+
+  .game-screen.phase-tashriyah .seat-bottom .card span:first-child { font-size: 0.98rem !important; }
+  .game-screen.phase-tashriyah .seat-bottom .card span:last-child { font-size: 1.05rem !important; }
+
+  .game-screen.phase-tashriyah .power-cards-dock {
+    width: calc(100% - 172px) !important;
+    margin-right: 168px !important;
+    margin-left: 4px !important;
+  }
+
+  .game-screen.phase-tashriyah .power-cards-dock .dock-title {
+    font-size: 0.56rem !important;
+  }
+
   .tashriyah-drawer {
-    left: 8px !important;
-    right: 8px !important;
-    width: auto !important;
-    max-width: calc(100vw - 16px) !important;
-    bottom: 134px !important;
-    max-height: 25dvh !important;
+    right: 4px !important;
+    left: auto !important;
+    width: 160px !important;
+    max-width: 160px !important;
+    top: 96px !important;
+    bottom: auto !important;
+    max-height: calc(100dvh - 106px) !important;
+    padding: 5px !important;
+    gap: 4px !important;
+    border-radius: 10px !important;
+    border-width: 1.5px !important;
   }
 
   .tashriyah-drawer.with-bottom-box {
-    bottom: 102px !important;
-    max-height: 21dvh !important;
+    top: 96px !important;
+    bottom: auto !important;
+    max-height: calc(100dvh - 246px) !important;
+  }
+
+  .tashriyah-drawer .drawer-header h3 {
+    font-size: 0.64rem !important;
+    line-height: 1.2;
+  }
+
+  .tashriyah-drawer .budget-line {
+    font-size: 0.56rem !important;
+  }
+
+  .tashriyah-drawer .notif-card {
+    padding: 4px 5px !important;
+    gap: 3px !important;
+  }
+
+  .tashriyah-drawer .notif-top {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 1px;
+    font-size: 0.6rem !important;
+  }
+
+  .tashriyah-drawer .notif-bet,
+  .tashriyah-drawer .notif-status {
+    font-size: 0.55rem !important;
+    padding: 2px 4px !important;
+  }
+
+  .tashriyah-drawer .notif-stepper input {
+    min-width: 42px !important;
+    font-size: 0.6rem !important;
+    padding: 2px !important;
+  }
+
+  .tashriyah-drawer .notif-btn-row .btn,
+  .tashriyah-drawer .notif-stepper .btn {
+    padding: 3px 4px !important;
+    font-size: 0.56rem !important;
   }
 
   .my-offer-box {
-    left: 8px !important;
-    right: 8px !important;
-    width: auto !important;
-    max-width: calc(100vw - 16px) !important;
+    right: 4px !important;
+    left: auto !important;
+    width: 160px !important;
+    max-width: 160px !important;
+    bottom: 6px !important;
+    padding: 5px 6px !important;
+    gap: 4px !important;
+    border-radius: 10px !important;
+    border-width: 1.5px !important;
   }
+
+  .my-offer-header {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 1px;
+  }
+
+  .my-offer-header h4 {
+    font-size: 0.64rem !important;
+  }
+
+  .my-offer-status {
+    font-size: 0.55rem !important;
+    line-height: 1.2;
+  }
+
+  .my-offer-box .notif-stepper input {
+    min-width: 42px !important;
+    font-size: 0.6rem !important;
+    padding: 2px !important;
+  }
+
+  .my-offer-box .notif-stepper .btn,
+  #btn-my-send-offer,
+  #btn-my-accept,
+  #btn-my-reject,
+  #btn-my-force-madaqish {
+    padding: 3px 4px !important;
+    font-size: 0.57rem !important;
+  }
+
+  /* 3. Betting Stepper with +1k, +5k, +10k on Mobile */
+  .bet-input-group {
+    flex-wrap: wrap;
+    gap: 3px !important;
+  }
+
+  .bet-input-group .btn-step {
+    padding: 3px 6px !important;
+    font-size: 0.62rem !important;
+  }
+
+  .bet-input-group input {
+    max-width: 72px !important;
+    font-size: 0.72rem !important;
+  }
+
+  /* 4. Mobile-Sized Small Pages, Menus & Popups (Not PC-Sized!) */
+  .auth-card,
+  .hub-card {
+    max-width: 318px !important;
+    width: calc(100vw - 24px) !important;
+    padding: 10px 10px !important;
+    border-radius: 13px !important;
+    max-height: 90dvh !important;
+  }
+
+  .auth-card h2 {
+    font-size: 1.05rem !important;
+    margin-bottom: 2px !important;
+  }
+
+  .auth-sub {
+    font-size: 0.68rem !important;
+    margin-bottom: 6px !important;
+  }
+
+  .avatar-picker {
+    grid-template-columns: repeat(4, 1fr) !important;
+    gap: 4px !important;
+    max-height: 182px !important;
+  }
+
+  .avatar-option {
+    padding: 4px 3px !important;
+    border-radius: 8px !important;
+    gap: 2px !important;
+  }
+
+  .avatar-circle.pick {
+    width: 32px !important;
+    height: 32px !important;
+  }
+
+  .avatar-option span {
+    font-size: 0.54rem !important;
+    line-height: 1.1;
+  }
+
+  .menu-btn {
+    padding: 7px 10px !important;
+    font-size: 0.78rem !important;
+    border-radius: 9px !important;
+  }
+
+  .room-code-banner {
+    padding: 6px 8px !important;
+    font-size: 0.9rem !important;
+  }
+
+  .room-member-item {
+    padding: 5px 7px !important;
+    font-size: 0.74rem !important;
+  }
+
+  .stat-box {
+    padding: 6px 4px !important;
+    border-radius: 8px !important;
+  }
+
+  .stat-val {
+    font-size: 0.95rem !important;
+    margin-bottom: 2px !important;
+  }
+
+  .stat-lbl {
+    font-size: 0.62rem !important;
+  }
+
+  .hub-tab {
+    padding: 5px 4px !important;
+    font-size: 0.68rem !important;
+  }
+
+  .lb-row {
+    padding: 4px 6px !important;
+  }
+
+  .lb-name {
+    font-size: 0.72rem !important;
+  }
+
+  /* Compact In-Game Modals (#power-modal: Spy, Target Picker, Prize Choice, Kick Modal) */
+  .power-modal {
+    padding: 10px !important;
+  }
+
+  .power-modal-card {
+    max-width: 282px !important;
+    padding: 10px 11px !important;
+    border-radius: 13px !important;
+    gap: 7px !important;
+  }
+
+  .power-modal-card h3 {
+    font-size: 0.86rem !important;
+  }
+
+  .power-modal-body {
+    font-size: 0.72rem !important;
+    gap: 6px !important;
+  }
+
+  .power-modal-actions .btn {
+    padding: 6px 9px !important;
+    font-size: 0.72rem !important;
+    border-radius: 8px !important;
+  }
+
+  .target-pick-btn {
+    padding: 5px 7px !important;
+    font-size: 0.7rem !important;
+    border-radius: 8px !important;
+  }
+
+  .target-pick-btn .avatar-circle.sm {
+    width: 20px !important;
+    height: 20px !important;
+  }
+
+  .spy-modal-card-art {
+    width: 98px !important;
+    border-radius: 9px !important;
+  }
+
+  /* Compact 3D Card Activation & Reward Fly on Mobile */
+  .cinema-card-3d-wrap {
+    width: 144px !important;
+  }
+
+  .cinema-actor-pill {
+    font-size: 0.7rem !important;
+    padding: 4px 10px !important;
+  }
+
+  .cinema-desc-plate {
+    max-width: 264px !important;
+    padding: 7px 10px !important;
+    border-radius: 11px !important;
+  }
+
+  .cinema-card-title {
+    font-size: 0.78rem !important;
+  }
+
+  .cinema-card-desc {
+    font-size: 0.68rem !important;
+  }
+}
+
+/* ==========================================================================
+   PROFESSIONAL CATEGORIZED GAME SETTINGS (RECTANGULAR PC GRID & CLEAN SWITCHES)
+   ========================================================================== */
+.pro-sections-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 10px;
+}
+
+@media (min-width: 769px) {
+  .auth-card.hub-card.settings-wide-mode {
+    max-width: 920px;
+    width: 92vw;
+    padding: 18px 24px;
+    max-height: 92dvh;
+  }
+
+  .auth-card.hub-card.settings-wide-mode .hub-logo {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    border-bottom: 1px solid rgba(197, 155, 67, 0.35);
+    padding-bottom: 8px;
+    margin-bottom: 6px;
+  }
+
+  .auth-card.hub-card.settings-wide-mode .hub-logo h2 {
+    font-size: 1.3rem;
+    margin: 0;
+  }
+
+  .auth-card.hub-card.settings-wide-mode .hub-logo .auth-sub {
+    margin: 0;
+    font-size: 0.8rem;
+  }
+
+  .auth-card.hub-card.settings-wide-mode .profile-banner {
+    padding: 8px 12px;
+  }
+
+  .pro-sections-grid {
+    grid-template-columns: 1fr 1fr;
+    gap: 12px;
+    align-items: stretch;
+  }
+
+  .pro-num-grid {
+    grid-template-columns: repeat(3, 1fr);
+    gap: 8px;
+  }
+
+  .pro-actions-row {
+    display: grid !important;
+    grid-template-columns: 1.3fr 1fr 0.8fr;
+    gap: 10px !important;
+    margin-top: 4px !important;
+  }
+
+  .pro-actions-row .btn {
+    padding: 11px 12px;
+    font-size: 0.9rem;
+  }
+}
+
+.pro-settings-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  text-align: right;
+}
+
+.pro-settings-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 2px 2px 0;
+  font-size: 1.05rem;
+  font-weight: 900;
+  color: #5c2011;
+}
+
+.pro-settings-badge {
+  background: #ede0c8;
+  border: 1px solid #c59b43;
+  color: #4a2310;
+  font-size: 0.74rem;
+  font-weight: 800;
+  padding: 3px 10px;
+  border-radius: 6px;
+}
+
+.pro-sec-card {
+  background: #fffdf8;
+  border: 1.5px solid #dec79e;
+  border-radius: 10px;
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  box-shadow: 0 2px 8px rgba(80, 48, 20, 0.06);
+}
+
+.pro-sec-card.pro-sec-enhanced {
+  background: #fcfaff;
+  border-color: #c5a8e0;
+}
+
+.pro-sec-title {
+  font-size: 0.9rem;
+  font-weight: 900;
+  color: #6d2817;
+  border-right: 3px solid #c59b43;
+  padding-right: 8px;
+  margin-bottom: 2px;
+}
+
+.pro-sec-enhanced .pro-sec-title {
+  color: #5a2388;
+  border-right-color: #8e24aa;
+}
+
+.pro-num-box {
+  background: #f8f0df;
+  border: 1px solid #dfd0b2;
+  border-radius: 9px;
+  padding: 6px 8px;
+}
+
+.pro-toggle-list {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.pro-toggle-row,
+.pro-select-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  background: #f9f2e4;
+  border: 1px solid #e2d1b2;
+  border-radius: 10px;
+  padding: 7px 9px;
+  cursor: pointer;
+}
+
+.pro-select-row {
+  cursor: default;
+}
+
+.pro-toggle-info {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  flex: 1;
+}
+
+.pro-toggle-name {
+  font-size: 0.82rem;
+  font-weight: 800;
+  color: #361d10;
+}
+
+.pro-toggle-desc {
+  font-size: 0.7rem;
+  line-height: 1.3;
+  color: #6f4c30;
+}
+
+/* Sleek Toggle Switch */
+.pro-switch {
+  appearance: none;
+  -webkit-appearance: none;
+  width: 40px;
+  height: 22px;
+  background: #cbb898;
+  border-radius: 999px;
+  position: relative;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background 0.2s;
+  border: 1px solid rgba(92, 58, 33, 0.25);
+}
+
+.pro-switch::after {
+  content: '';
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  width: 16px;
+  height: 16px;
+  background: #fff;
+  border-radius: 50%;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.3);
+  transition: transform 0.2s;
+}
+
+.pro-switch:checked {
+  background: linear-gradient(135deg, #2e7d32, #43a047);
+}
+
+.pro-switch:checked::after {
+  transform: translateX(-18px);
+}
+
+.pro-select {
+  padding: 5px 8px;
+  border-radius: 8px;
+  border: 1.5px solid #c59b43;
+  background: #fffdf7;
+  color: #2b160b;
+  font-size: 0.76rem;
+  font-weight: 700;
+  max-width: 155px;
+  flex-shrink: 0;
+}
+
+@media (max-width: 768px) {
+  .pro-settings-header {
+    font-size: 0.84rem;
+    padding: 2px;
+  }
+
+  .pro-sec-card {
+    padding: 7px 8px;
+    gap: 6px;
+    border-radius: 10px;
+  }
+
+  .pro-sec-title {
+    font-size: 0.75rem;
+    padding-bottom: 3px;
+  }
+
+  .pro-num-box {
+    padding: 4px 6px;
+  }
+
+  .pro-toggle-row,
+  .pro-select-row {
+    padding: 5px 7px;
+    gap: 6px;
+    border-radius: 8px;
+  }
+
+  .pro-toggle-name {
+    font-size: 0.71rem;
+  }
+
+  .pro-toggle-desc {
+    font-size: 0.6rem;
+  }
+
+  .pro-switch {
+    width: 34px;
+    height: 19px;
+  }
+
+  .pro-switch::after {
+    width: 13px;
+    height: 13px;
+  }
+
+  .pro-switch:checked::after {
+    transform: translateX(-15px);
+  }
+
+  .pro-select {
+    font-size: 0.66rem;
+    padding: 4px 5px;
+    max-width: 122px;
+  }
+}
+
+/* ==========================================================================
+   REFEREE YELLOW CARD PENALTY BADGE & CENTER SCREEN OVERLAY
+   ========================================================================== */
+.yellow-card-badge {
+  display: inline-block;
+  margin-right: 4px;
+  font-size: 0.78rem;
+  vertical-align: middle;
+  filter: drop-shadow(0 1px 3px rgba(0, 0, 0, 0.8));
+}
+
+.yellow-card-stage {
+  position: fixed;
+  inset: 0;
+  background: rgba(15, 10, 2, 0.72);
+  backdrop-filter: blur(4px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 210;
+  pointer-events: none;
+  animation: fadeInBg 0.25s ease-out;
+}
+
+.yellow-card-box {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  padding: 18px 22px;
+  background: rgba(32, 22, 6, 0.95);
+  border: 2px solid #ffd600;
+  border-radius: 16px;
+  box-shadow: 0 18px 46px rgba(0, 0, 0, 0.85), 0 0 32px rgba(255, 214, 0, 0.45);
+  max-width: 300px;
+  width: calc(100vw - 32px);
+  text-align: center;
+  animation: yellowCardPop 0.48s cubic-bezier(0.22, 0.9, 0.36, 1) 0.28s both;
+}
+
+.yellow-card-rect {
+  width: 72px;
+  height: 104px;
+  border-radius: 10px;
+  background: linear-gradient(155deg, #ffee58 0%, #fdd835 55%, #f9a825 100%);
+  border: 3px solid #fff9c4;
+  box-shadow: 0 8px 22px rgba(253, 216, 53, 0.55);
+  transform: rotate(-6deg);
+}
+
+.yellow-card-box.is-red-card {
+  background: rgba(38, 8, 8, 0.96);
+  border-color: #ff1744;
+  box-shadow: 0 18px 46px rgba(0, 0, 0, 0.85), 0 0 34px rgba(255, 23, 68, 0.55);
+}
+
+.yellow-card-box.is-red-card .yellow-card-rect {
+  background: linear-gradient(155deg, #ff5252 0%, #e53935 55%, #b71c1c 100%);
+  border-color: #ffcdd2;
+  box-shadow: 0 8px 22px rgba(229, 57, 53, 0.65);
+}
+
+.yellow-card-box.is-red-card .yellow-card-actor {
+  color: #ffcdd2;
+}
+
+.yellow-card-actor {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 1rem;
+  font-weight: 900;
+  color: #fff59d;
+}
+
+.yellow-card-detail {
+  font-size: 0.82rem;
+  color: #f8f1e5;
+  line-height: 1.4;
+}
+
+@keyframes yellowCardPop {
+  0% { opacity: 0; transform: translateY(40px) scale(0.45) rotate(10deg); }
+  100% { opacity: 1; transform: translateY(0) scale(1) rotate(0deg); }
+}
+
+@keyframes fadeInBg {
+  0% { opacity: 0; }
+  100% { opacity: 1; }
 }

@@ -30,12 +30,17 @@ export const DEFAULT_SETTINGS = {
   showBalances: true,
   showRankingBoard: true,
   enhancedMode: false,
-  cardConfig: null,         // { [cardKey]: { enabled: bool, rarity: 'silver'|'gold'|'epic' } }
-  turnTimerSeconds: 0,      // 0 = disabled
-  winTargetBalance: 100000, // default target amount to win the match (0 = elimination)
+  allowPrizeChoice: true,          // اختيار فلوس مين تاخذ بعد الفوز بالمداقش
+  powerCardRevealTiming: 'madaqish', // 'immediate' | 'madaqish'
+  tieRule: 'win_all',              // 'win_all' | 'lose_all' | 'zero'
+  noChallengerRule: 'win',         // 'win' | 'refund'
+  allowCancelVote: true,           // التصويت لإلغاء الجولة وإرجاع كل شيء
+  cardConfig: null,                // { [cardKey]: { enabled: bool, rarity: 'silver'|'gold'|'epic' } }
+  turnTimerSeconds: 0,             // 0 = disabled
+  winTargetBalance: 100000,        // default target amount to win the match (0 = elimination)
   secondChanceEnabled: true,
   secondChanceAmount: SECOND_CHANCE_AMOUNT,
-  maxRounds: 0              // 0 = unlimited
+  maxRounds: 0                     // 0 = unlimited
 };
 
 export function createPlayer(id, name, isBot = false, startingBalance = STARTING_BALANCE) {
@@ -72,7 +77,11 @@ export function createPlayer(id, name, isBot = false, startingBalance = STARTING
     personaLabel: '',
     grudges: {},
     consecutiveLosses: 0,
-    spiedIntel: {}
+    spiedIntel: {},
+    yellowCards: 0,
+    yellowCardExpiryRound: 0,
+    pendingCardStrip: false,
+    suspendedRounds: 0
   };
 }
 
@@ -158,11 +167,16 @@ export class MadaqishGame {
     this.tashriyahBlockedBy = null;
     this.pendingMadaqishChoice = null;
     this.lastCardEvent = null;
+    this.queuedCardEvents = [];
+    this.madaqishCardEvents = [];
     this.privateCardEvents = {}; // { [playerId]: [events...] }
     this.eventSeq = 0;
     this.roundLog = [];
     this.lastResults = null;
     this.turnDeadline = null;
+    this.cancelVotes = [];
+    this.preRoundSnapshot = null;
+    this.lastYellowCardEvent = null;
   }
 
   get minStep() {
@@ -190,6 +204,25 @@ export class MadaqishGame {
       return;
     }
 
+    // Save pre-round snapshot so majority cancel vote can revert everything cleanly
+    this.preRoundSnapshot = {
+      roundNumber: this.roundNumber,
+      dealerIndex: this.dealerIndex,
+      players: this.players.map(p => ({
+        id: p.id,
+        balance: p.balance,
+        usedSecondChance: p.usedSecondChance,
+        eliminated: p.eliminated,
+        powerCards: (p.powerCards || []).map(c => ({ ...c })),
+        madaqishWinStreak: p.madaqishWinStreak || 0,
+        tashriyahWinStreak: p.tashriyahWinStreak || 0,
+        allInNoTashriyahWins: p.allInNoTashriyahWins || 0,
+        consecutiveLosses: p.consecutiveLosses || 0,
+        grudges: { ...(p.grudges || {}) }
+      }))
+    };
+    this.cancelVotes = [];
+
     this.roundNumber += 1;
     this.phase = 'BETTING';
     this.highestBet = 0;
@@ -199,6 +232,8 @@ export class MadaqishGame {
     this.tashriyahBlockedBy = null;
     this.pendingMadaqishChoice = null;
     this.lastCardEvent = null;
+    this.queuedCardEvents = [];
+    this.madaqishCardEvents = [];
     this.privateCardEvents = {};
     this.lastResults = null;
     this.roundLog = [`بدأت الجولة ${this.roundNumber}${this.settings.enhancedMode ? ' ⚡ (مداقش مطوّر)' : ''}`];
@@ -211,17 +246,25 @@ export class MadaqishGame {
     let cardIdx = 0;
 
     for (const p of this.players) {
+      // Clear expired Yellow Cards after 10 rounds
+      if (p.yellowCards > 0 && p.yellowCardExpiryRound && this.roundNumber >= p.yellowCardExpiryRound && !p.suspendedRounds) {
+        p.yellowCards = 0;
+        p.yellowCardExpiryRound = 0;
+        p.pendingCardStrip = false;
+      }
+
+      const isSuspended = !p.eliminated && (p.suspendedRounds || 0) > 0;
       p.hand = [];
       p.currentBet = 0;
-      p.folded = p.eliminated;
+      p.folded = p.eliminated || isSuspended;
       p.allIn = false;
       p.settled = false;
       p.tashriyahAmount = 0;
       p.tashriyahStatus = 'waiting';
       p.lastRejectedOffer = null;
       p.highestOfferReached = 0;
-      p.hasActedInBetting = false;
-      p.lastAction = '';
+      p.hasActedInBetting = isSuspended;
+      p.lastAction = isSuspended ? `🟨 موقوف (${p.suspendedRounds} جولات)` : '';
       p.usedPowerCardThisRound = false;
       p.shieldLevel = null;
       p.doubleActive = false;
@@ -237,7 +280,7 @@ export class MadaqishGame {
         }
       }
 
-      if (!p.eliminated) {
+      if (!p.eliminated && !isSuspended) {
         p.hand = deck.slice(cardIdx, cardIdx + 4);
         cardIdx += 4;
       }
@@ -342,14 +385,26 @@ export class MadaqishGame {
         this.finishRoundCleanup();
       } else if (inRound.length === 1) {
         const survivor = inRound[0];
-        survivor.balance += survivor.currentBet;
-        this.roundLog.push(`انسحب الجميع وبقي ${survivor.name} — استرد رهانه`);
-        this.lastResults = {
-          winners: [survivor.id],
-          type: 'FOLD_WIN',
-          details: [{ id: survivor.id, name: survivor.name, net: 0, status: 'فاز بالانسحاب' }],
-          showdownHands: []
-        };
+        if (this.settings.noChallengerRule === 'win' && survivor.currentBet > 0) {
+          const profit = survivor.currentBet;
+          survivor.balance += survivor.currentBet + profit;
+          this.roundLog.push(`انسحب الجميع وبقي ${survivor.name} — أخذ الربح (+${profit.toLocaleString()})`);
+          this.lastResults = {
+            winners: [survivor.id],
+            type: 'FOLD_WIN',
+            details: [{ id: survivor.id, name: survivor.name, net: profit, status: 'فاز لعدم دخول أحد' }],
+            showdownHands: []
+          };
+        } else {
+          survivor.balance += survivor.currentBet;
+          this.roundLog.push(`انسحب الجميع وبقي ${survivor.name} — استرد رهانه فقط بدون ربح`);
+          this.lastResults = {
+            winners: [survivor.id],
+            type: 'FOLD_WIN',
+            details: [{ id: survivor.id, name: survivor.name, net: 0, status: 'استرد رهانه (لا أحد دخل)' }],
+            showdownHands: []
+          };
+        }
         this.finishRoundCleanup();
       } else {
         this.startTashriyah();
@@ -571,18 +626,33 @@ export class MadaqishGame {
       return { ok: true };
     }
 
+    const queueMadaqishCard = (pubEv, logLine) => {
+      if (this.settings.powerCardRevealTiming === 'immediate') {
+        this.lastCardEvent = pubEv;
+        if (logLine) this.roundLog.push(logLine);
+        return;
+      }
+      if (!this.queuedCardEvents) this.queuedCardEvents = [];
+      this.queuedCardEvents.push({ ...pubEv, logLine });
+      this.pushPrivateEvent(player.id, {
+        kind: 'card_armed',
+        card: cardVisual,
+        title: `⚡ تم تفعيل كرت ${card.name} — سيظهر للجميع عند بدء المداقش!`
+      });
+    };
+
     if (card.type === 'shield') {
       player.shieldLevel = card.rarity;
       const label = card.rarity === 'epic' ? 'حماية إيبك (فوز مضمون وتعويض من البنك)' : card.rarity === 'gold' ? 'حماية ذهبية (تأمين 50%)' : 'حماية فضية (تأمين 20%)';
-      this.lastCardEvent = makePublicEvent('shield', `${player.name} فعّل ${label}`, card.desc);
-      this.roundLog.push(`🛡️ ${this.lastCardEvent.title}`);
+      const ev = makePublicEvent('shield', `${player.name} فعّل ${label}`, card.desc);
+      queueMadaqishCard(ev, `🛡️ ${ev.title}`);
       return { ok: true };
     }
 
     if (card.key === 'double_gold') {
       player.doubleActive = true;
-      this.lastCardEvent = makePublicEvent('double', `${player.name} فعّل كرت الدبل (2X)!`, card.desc);
-      this.roundLog.push(`✨×2 ${this.lastCardEvent.title}`);
+      const ev = makePublicEvent('double', `${player.name} فعّل كرت الدبل (2X)!`, card.desc);
+      queueMadaqishCard(ev, `✨×2 ${ev.title}`);
       return { ok: true };
     }
 
@@ -594,8 +664,8 @@ export class MadaqishGame {
       player.folded = true;
       player.hasActedInBetting = true;
       player.lastAction = '🪂 نجاة (استرجع 100%)';
-      this.lastCardEvent = makePublicEvent('escape', `${player.name} استخدم كرت النجاة!`, card.desc);
-      this.roundLog.push(`🪂 ${this.lastCardEvent.title}`);
+      const ev = makePublicEvent('escape', `${player.name} استخدم كرت النجاة!`, card.desc);
+      queueMadaqishCard(ev, `🪂 ${ev.title}`);
       if (this.phase === 'BETTING' && this.players[this.currentTurnIndex]?.id === player.id) {
         const nextIdx = this.nextBettingPlayerIndex(this.currentTurnIndex);
         if (nextIdx === -1) this.startTashriyah();
@@ -614,20 +684,20 @@ export class MadaqishGame {
       this.tashriyahBlockedBy = player.id;
       this.tashriyahOffers = {};
       if (this.musharrihId) this.addGrudge(this.musharrihId, player.id, 2);
-      this.lastCardEvent = makePublicEvent('sabotage', `${player.name} أوقف التشريه بكرت التخريب!`, card.desc);
-      this.roundLog.push(`💣 ${this.lastCardEvent.title}`);
+      const ev = makePublicEvent('sabotage', `${player.name} أوقف التشريه بكرت التخريب!`, card.desc);
+      queueMadaqishCard(ev, `💣 ${ev.title}`);
       return { ok: true };
     }
 
     if (card.key === 'sabotage_gold') {
       target.sabotageHalfProfit = true;
       this.addGrudge(target.id, player.id, 3);
-      this.lastCardEvent = makePublicEvent(
+      const ev = makePublicEvent(
         'sabotage',
         `${player.name} خرّب على ${target.name} (-50% ربح)!`,
         `${card.desc} • المستهدف: ${target.name}`
       );
-      this.roundLog.push(`💥 ${this.lastCardEvent.title}`);
+      queueMadaqishCard(ev, `💥 ${ev.title}`);
       return { ok: true };
     }
 
@@ -641,23 +711,23 @@ export class MadaqishGame {
       target.lastAction = '🌪️ طُرد بالتخريب (استرد رهانه)';
       delete this.tashriyahOffers[target.id];
       this.addGrudge(target.id, player.id, 3);
-      this.lastCardEvent = makePublicEvent(
+      const ev = makePublicEvent(
         'sabotage',
         `${player.name} طرد ${target.name} من المداقش!`,
         `${card.desc} • المستهدف: ${target.name}`
       );
-      this.roundLog.push(`🌪️ ${this.lastCardEvent.title}`);
+      queueMadaqishCard(ev, `🌪️ ${ev.title}`);
       return { ok: true };
     }
 
     if (card.key === 'friends_epic') {
       target.balance += 5000;
-      this.lastCardEvent = makePublicEvent(
+      const ev = makePublicEvent(
         'friends',
         `${player.name} دعم ${target.name} بـ +5,000!`,
         `${card.desc} • المستفيد: ${target.name}`
       );
-      this.roundLog.push(`🤝💰 ${this.lastCardEvent.title}`);
+      queueMadaqishCard(ev, `🤝💰 ${ev.title}`);
       return { ok: true };
     }
 
@@ -679,6 +749,16 @@ export class MadaqishGame {
     this.tashriyahOffers = {};
     this.phase = 'MADAQISH';
     this.roundLog.push('بدأت مرحلة المداقش — فرش الأوراق!');
+
+    // Reveal ALL queued Power Cards used by players right as Madaqish begins!
+    if (this.queuedCardEvents && this.queuedCardEvents.length > 0) {
+      this.madaqishCardEvents = [...this.queuedCardEvents];
+      for (const ev of this.madaqishCardEvents) {
+        if (ev.logLine) this.roundLog.push(ev.logLine);
+      }
+      this.lastCardEvent = this.madaqishCardEvents[this.madaqishCardEvents.length - 1];
+      this.queuedCardEvents = [];
+    }
 
     const contenders = this.getInRoundPlayers().filter(p => !p.settled);
     if (contenders.length === 0) {
@@ -707,8 +787,23 @@ export class MadaqishGame {
     const winnerIds = winners.map(w => w.id);
     const losers = contenders.filter(p => !winnerIds.includes(p.id) && p.currentBet > 0);
 
+    // Handle Tied Hands according to tieRule ('win_all' | 'lose_all' | 'zero')
+    if (winners.length > 1) {
+      const tieRule = this.settings.tieRule || 'win_all';
+      if (tieRule === 'lose_all') {
+        this.roundLog.push('⚖️ تعادل في الأوراق — تطبيق قاعدة خسارة الجميع!');
+        this.resolvePayouts([], false, evaluations, null, 'tie_lose_all');
+        return;
+      }
+      if (tieRule === 'zero') {
+        this.roundLog.push('⚖️ تعادل في الأوراق — تطبيق القاعدة الصفرية (استرجاع الرهانات بدون ربح أو خسارة)!');
+        this.resolvePayouts([], false, evaluations, null, 'tie_zero');
+        return;
+      }
+    }
+
     // Enhanced Mode: Winner chooses between taking their own bet profit OR a loser's bet!
-    if (this.settings.enhancedMode && winners.length === 1 && losers.length > 0) {
+    if (this.settings.enhancedMode && this.settings.allowPrizeChoice !== false && winners.length === 1 && losers.length > 0) {
       const mainWinner = winners[0];
       if (!mainWinner.isBot) {
         this.phase = 'MADAQISH_CHOICE';
@@ -771,7 +866,97 @@ export class MadaqishGame {
     return { ok: true };
   }
 
-  resolvePayouts(winnerIds, allSettled, evaluations = [], customWinnerBaseProfit = null) {
+  voteCancelRound(playerId) {
+    if (this.settings.allowCancelVote === false) {
+      return { ok: false, error: 'التصويت لإلغاء الجولة معطّل في إعدادات الغرفة' };
+    }
+    if (this.phase !== 'BETTING' && this.phase !== 'TASHRIYAH' && this.phase !== 'MADAQISH_CHOICE' && this.phase !== 'PAYOUT') {
+      return { ok: false, error: 'يمكن التصويت على إلغاء الجولة أثناء اللعب أو بعد المداقش فقط' };
+    }
+    const voter = this.players.find(p => p.id === playerId && !p.eliminated);
+    if (!voter) return { ok: false, error: 'لاعب غير نشط' };
+
+    if (!Array.isArray(this.cancelVotes)) this.cancelVotes = [];
+    if (!this.cancelVotes.includes(playerId)) {
+      this.cancelVotes.push(playerId);
+    }
+
+    const humanVoters = this.players.filter(p => !p.eliminated && !p.isBot);
+    const requiredVotes = Math.max(1, Math.floor(humanVoters.length / 2) + 1);
+    if (this.cancelVotes.length < requiredVotes) {
+      this.roundLog.push(`🗳️ ${voter.name} صوّت لإلغاء الجولة (${this.cancelVotes.length}/${requiredVotes})`);
+      return { ok: true, cancelled: false, votes: this.cancelVotes.length, required: requiredVotes };
+    }
+
+    // Majority reached! Revert everything back to preRoundSnapshot and restart round cleanly
+    const snap = this.preRoundSnapshot;
+    if (snap) {
+      this.roundNumber = snap.roundNumber;
+      this.dealerIndex = snap.dealerIndex;
+      for (const sp of snap.players) {
+        const p = this.players.find(x => x.id === sp.id);
+        if (!p) continue;
+        p.balance = sp.balance;
+        p.usedSecondChance = sp.usedSecondChance;
+        p.eliminated = sp.eliminated;
+        p.powerCards = (sp.powerCards || []).map(c => ({ ...c }));
+        p.madaqishWinStreak = sp.madaqishWinStreak;
+        p.tashriyahWinStreak = sp.tashriyahWinStreak;
+        p.allInNoTashriyahWins = sp.allInNoTashriyahWins;
+        p.consecutiveLosses = sp.consecutiveLosses;
+        p.grudges = { ...(sp.grudges || {}) };
+      }
+    }
+    this.startRound();
+    this.roundLog = [`🗳️ وافقت الأغلبية على إلغاء الجولة — تم إرجاع كل شيء لقبل الجولة وبدء جولة ${this.roundNumber} من جديد!`];
+    return { ok: true, cancelled: true, votes: requiredVotes, required: requiredVotes };
+  }
+
+  issueYellowCard(targetId) {
+    const target = this.players.find(p => p.id === targetId && !p.eliminated);
+    if (!target) return { ok: false, error: 'اللاعب غير موجود أو مُقصى' };
+
+    this.eventSeq += 1;
+    target.yellowCards = (target.yellowCards || 0) + 1;
+    let detailMsg = '';
+
+    if (target.yellowCards === 1) {
+      target.yellowCardExpiryRound = this.roundNumber + 10;
+      if (Array.isArray(target.powerCards) && target.powerCards.length > 0) {
+        const randIdx = Math.floor(Math.random() * target.powerCards.length);
+        const removed = target.powerCards.splice(randIdx, 1)[0];
+        target.pendingCardStrip = false;
+        detailMsg = `تم سحب كرت عشوائي (${removed.name}) — يزول الكرت الأصفر بعد 10 جولات`;
+      } else {
+        target.pendingCardStrip = true;
+        detailMsg = 'لا يملك كروت حالياً — سيتم سحب أول كرت يكسبه لاحقاً، ويزول بعد 10 جولات';
+      }
+      this.roundLog.push(`🟨 كرت أصفر على ${target.name} (${detailMsg})`);
+    } else {
+      target.yellowCards = 2;
+      target.powerCards = [];
+      target.pendingCardStrip = false;
+      target.suspendedRounds = 3;
+      target.yellowCardExpiryRound = this.roundNumber + 10;
+      detailMsg = 'كرت أحمر! (كرتين خلال أقل من 10 جولات) — سُحبت كل كروته وحُرِم من 3 جولات';
+      this.roundLog.push(`🟥 كرت أحمر على ${target.name} — سُحبت كل كروته وحُرِم من المشاركة 3 جولات!`);
+    }
+
+    this.lastYellowCardEvent = {
+      seq: this.eventSeq,
+      targetId: target.id,
+      targetName: target.name,
+      targetAvatar: target.avatar || 'av1',
+      count: target.yellowCards,
+      isRed: target.yellowCards >= 2,
+      suspendedRounds: target.suspendedRounds || 0,
+      detail: detailMsg
+    };
+
+    return { ok: true, yellowCards: target.yellowCards };
+  }
+
+  resolvePayouts(winnerIds, allSettled, evaluations = [], customWinnerBaseProfit = null, tieOutcome = null) {
     this.phase = 'PAYOUT';
     const musharrih = this.getMusharrih();
     // Tashriyah is ONLY paid if the Musharrih actually WON (either allSettled or won Madaqish)!
@@ -830,12 +1015,31 @@ export class MadaqishGame {
         const evalObj = evaluations.find(e => e.player.id === p.id);
         const handName = evalObj ? evalObj.eval.name : '';
 
-        if (isWinner) {
+        if (tieOutcome === 'tie_zero') {
+          p.balance += p.currentBet;
+          details.push({
+            id: p.id,
+            name: p.name,
+            net: 0,
+            status: 'تعادل (صفرية — استرداد الرهان)',
+            handName
+          });
+        } else if (tieOutcome === 'tie_lose_all') {
+          p.madaqishWinStreak = 0;
+          p.consecutiveLosses = (p.consecutiveLosses || 0) + 1;
+          details.push({
+            id: p.id,
+            name: p.name,
+            net: -p.currentBet,
+            status: 'تعادل (خسارة للجميع)',
+            handName
+          });
+        } else if (isWinner) {
           p.madaqishWinStreak = (p.madaqishWinStreak || 0) + 1;
           p.consecutiveLosses = 0;
           let base = (customWinnerBaseProfit !== null && winnerIds.length === 1)
             ? customWinnerBaseProfit
-            : Math.floor(p.currentBet / winnerIds.length);
+            : p.currentBet;
           if (p.doubleActive) base *= 2;
           if (p.sabotageHalfProfit) base = Math.floor(base * 0.5);
           let net = base;
@@ -997,13 +1201,18 @@ export class MadaqishGame {
         const ownedKeys = new Set((p.powerCards || []).map(c => c.key));
         const card = rollWeightedCard(earnedRarity, this.settings.cardConfig, ownedKeys);
         if (card) {
-          p.powerCards.push(card);
-          this.pushPrivateEvent(p.id, {
-            kind: 'card_drop',
-            card,
-            reason,
-            title: `🎁 حصلت على كرت ${card.name} (${card.rarity === 'epic' ? 'إيبك' : card.rarity === 'gold' ? 'ذهبي' : 'فضي'})!`
-          });
+          if (p.pendingCardStrip) {
+            p.pendingCardStrip = false;
+            this.roundLog.push(`🟨 تم سحب كرت (${card.name}) من ${p.name} تنفيذاً لعقوبة الكرت الأصفر!`);
+          } else {
+            p.powerCards.push(card);
+            this.pushPrivateEvent(p.id, {
+              kind: 'card_drop',
+              card,
+              reason,
+              title: `🎁 حصلت على كرت ${card.name} (${card.rarity === 'epic' ? 'إيبك' : card.rarity === 'gold' ? 'ذهبي' : 'فضي'})!`
+            });
+          }
         }
       }
     }
@@ -1114,6 +1323,13 @@ export class MadaqishGame {
     const secondChanceIds = new Set();
 
     for (const p of this.players) {
+      if ((p.suspendedRounds || 0) > 0 && p.lastAction && p.lastAction.startsWith('🟨 موقوف')) {
+        p.suspendedRounds = Math.max(0, p.suspendedRounds - 1);
+        if (p.suspendedRounds === 0) {
+          p.yellowCards = 0;
+          p.yellowCardExpiryRound = 0;
+        }
+      }
       if (!p.eliminated && p.balance <= 0) {
         if (this.settings.secondChanceEnabled && !p.usedSecondChance) {
           const scAmt = this.settings.secondChanceAmount || SECOND_CHANCE_AMOUNT;

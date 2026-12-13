@@ -19,6 +19,7 @@ import { getAllCardsWithImg, RARITY_LABELS } from './powerCards.js';
 const STORAGE_KEY = 'madaqish_profile_v1';
 const ACTIVE_ROOM_KEY = 'madaqish_active_room_v1';
 const OFFLINE_GAME_KEY = 'madaqish_offline_game_v1';
+const LOG_HIDDEN_KEY = 'madaqish_hide_log_v1';
 
 let profile = loadLocalProfile();
 let selectedAvatarId = profile ? profile.avatar : AVATARS[0].id;
@@ -28,11 +29,17 @@ let ws = null;
 let myPlayerId = profile ? profile.playerId : 'p0';
 let onlineHost = null;
 let botTimer = null;
+let offlineTurnTimeout = null;
+let lastOfflineTimerKey = null;
 let toastTimer = null;
 let soundEnabled = true;
+let isLogHidden = (() => {
+  try { return localStorage.getItem(LOG_HIDDEN_KEY) === '1'; } catch { return false; }
+})();
 let audioCtx = null;
 let lastNotifiedPhase = null;
 let lastNotifiedTurn = null;
+let lastAutoBetKey = '';
 let justRevealedCards = false;
 let offlineRewardedRound = 0;
 let draftOfferAmounts = {};
@@ -41,9 +48,16 @@ let isDealing = false;
 let dealTimers = [];
 let lastDealtRoundNum = 0;
 let lastPublicCardSeq = 0;
+let lastYellowCardSeq = 0;
+let yellowCardTimer = null;
+let seenPublicSeqs = new Set();
+let cinematicQueue = [];
+let isPlayingCinematic = false;
 let seenPrivateSeqs = new Set();
 let newlyDroppedUids = new Set();
 let fxTimer = null;
+let shownPrizeChoiceKey = '';
+let prizeChoiceTimer = null;
 
 // DOM Elements
 const elGameScreen = document.getElementById('game-screen');
@@ -197,6 +211,54 @@ const elBetInput = document.getElementById('bet-amount-input');
 const elTurnToast = document.getElementById('turn-toast');
 const elCelebrationLayer = document.getElementById('celebration-layer');
 const elBtnSound = document.getElementById('btn-sound');
+const elBtnToggleLog = document.getElementById('btn-toggle-log');
+const elBtnHostKickMenu = document.getElementById('btn-host-kick-menu');
+const elBtnHostPunishMenu = document.getElementById('btn-host-punish-menu');
+const elBtnVoteCancel = document.getElementById('btn-vote-cancel');
+
+function applyLogVisibility() {
+  if (elRoundLog) {
+    elRoundLog.classList.toggle('log-user-hidden', isLogHidden);
+  }
+  if (elBtnToggleLog) {
+    elBtnToggleLog.textContent = isLogHidden ? '📜 الأحداث' : '📜 إخفاء الأحداث';
+  }
+}
+
+function scheduleOfflineTurnTimeout() {
+  if (isOnlineMode || !game) return;
+  const sec = Number(game.settings?.turnTimerSeconds || 0);
+  if (game.phase !== 'BETTING' || sec <= 0 || isDealing) {
+    clearTimeout(offlineTurnTimeout);
+    if (!isDealing && game) game.turnDeadline = null;
+    if (game.phase !== 'BETTING') lastOfflineTimerKey = null;
+    return;
+  }
+  const current = game.players[game.currentTurnIndex];
+  if (!current || current.eliminated) {
+    clearTimeout(offlineTurnTimeout);
+    game.turnDeadline = null;
+    return;
+  }
+  const key = `${game.roundNumber}-${game.currentTurnIndex}`;
+  if (key === lastOfflineTimerKey && game.turnDeadline) return;
+
+  lastOfflineTimerKey = key;
+  clearTimeout(offlineTurnTimeout);
+  game.turnDeadline = Date.now() + sec * 1000;
+  offlineTurnTimeout = setTimeout(() => {
+    if (!isOnlineMode && game && game.phase === 'BETTING') {
+      const stillCurrent = game.players[game.currentTurnIndex];
+      if (stillCurrent && stillCurrent.id === current.id) {
+        game.roundLog.push(`⏱ انتهى وقت ${stillCurrent.name} — تم انسحابه تلقائياً`);
+        game.placeBet(stillCurrent.id, 'fold');
+        playSound('turn');
+        render();
+        scheduleBotTurnIfNeeded();
+      }
+    }
+  }, sec * 1000);
+}
 
 const elViewMainMenu = document.getElementById('view-main-menu');
 const elViewCreateRoom = document.getElementById('view-create-room');
@@ -208,6 +270,10 @@ function showMenuView(viewName) {
   elViewCreateRoom.classList.toggle('hidden', viewName !== 'create');
   elViewJoinRoom.classList.toggle('hidden', viewName !== 'join');
   elViewStatsLb.classList.toggle('hidden', viewName !== 'stats');
+  const hubCard = document.querySelector('.auth-card.hub-card');
+  if (hubCard) {
+    hubCard.classList.toggle('settings-wide-mode', viewName === 'create');
+  }
   if (viewName === 'stats') {
     renderProfileUI();
     sendWs('get_leaderboard');
@@ -352,17 +418,38 @@ function connectWebSocket() {
       elRoomSection.classList.remove('hidden');
       showMenuScreen();
       onlineHost = msg.room.host;
+      const isHost = msg.room.host === myPlayerId;
       elDisplayRoomCode.textContent = msg.room.code;
       elRoomMembersList.innerHTML = msg.room.members
         .map(m => `
-          <div class="room-member-item" style="display:flex;align-items:center;gap:8px;">
-            <div class="avatar-circle sm">${getAvatarSvg(m.avatar)}</div>
-            <span>${m.name}${m.id === msg.room.host ? ' (المضيف)' : ''}</span>
+          <div class="room-member-item" style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+            <div style="display:flex;align-items:center;gap:8px;min-width:0;">
+              <div class="avatar-circle sm">${getAvatarSvg(m.avatar)}</div>
+              <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${m.name}${m.id === msg.room.host ? ' (المضيف)' : ''}</span>
+            </div>
+            ${isHost && m.id !== myPlayerId ? `<button type="button" class="btn btn-danger btn-xs" data-kick-lobby="${m.id}">🚫 طرد</button>` : ''}
           </div>
         `).join('');
-      const isHost = msg.room.host === myPlayerId;
+      elRoomMembersList.querySelectorAll('[data-kick-lobby]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const targetId = btn.getAttribute('data-kick-lobby');
+          sendWs('kick_player', { targetId });
+        });
+      });
       elBtnStartOnline.classList.toggle('hidden', !isHost);
       elWaitingHostMsg.classList.toggle('hidden', isHost);
+    } else if (msg.type === 'kicked_from_room') {
+      clearTimeout(botTimer);
+      clearTimeout(offlineTurnTimeout);
+      saveActiveRoomCode(null);
+      isOnlineMode = false;
+      game = null;
+      showMenuScreen();
+      elSetupSection.classList.add('hidden');
+      elRoomSection.classList.add('hidden');
+      elHubSection.classList.remove('hidden');
+      showMenuView('main');
+      alert(msg.message || 'تم طردك من الغرفة بواسطة المضيف');
     } else if (msg.type === 'game_state') {
       clearOfflineGameState();
       showGameScreen();
@@ -389,6 +476,7 @@ function sendWs(type, payload = {}) {
 }
 
 function applyOnlineState(state) {
+  if (state.hostId) onlineHost = state.hostId;
   const myIdx = state.players.findIndex(p => p.id === state.myId);
   const rotated = myIdx > 0
     ? [...state.players.slice(myIdx), ...state.players.slice(0, myIdx)]
@@ -522,6 +610,31 @@ function playSound(type) {
     } else if (type === 'lose') {
       playTone(392, now, 0.18, 'sine', 0.11);
       playTone(311, now + 0.16, 0.28, 'sine', 0.11);
+    } else if (type === 'whistle') {
+      // Realistic Referee Whistle Trill
+      const osc = audioCtx.createOscillator();
+      const lfo = audioCtx.createOscillator();
+      const lfoGain = audioCtx.createGain();
+      const gain = audioCtx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(2850, now);
+      osc.frequency.linearRampToValueAtTime(3020, now + 0.18);
+      osc.frequency.linearRampToValueAtTime(2780, now + 0.65);
+      lfo.type = 'sine';
+      lfo.frequency.setValueAtTime(36, now);
+      lfoGain.gain.setValueAtTime(140, now);
+      lfo.connect(lfoGain);
+      lfoGain.connect(osc.frequency);
+      gain.gain.setValueAtTime(0.001, now);
+      gain.gain.linearRampToValueAtTime(0.18, now + 0.04);
+      gain.gain.setValueAtTime(0.17, now + 0.52);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.78);
+      osc.connect(gain);
+      gain.connect(audioCtx.destination);
+      osc.start(now);
+      lfo.start(now);
+      osc.stop(now + 0.8);
+      lfo.stop(now + 0.8);
     }
   } catch { /* ignore */ }
 }
@@ -660,8 +773,22 @@ function notifyTransitions() {
       const m = game.getMusharrih();
       playSound('tashriyah');
       showTurnToast(`🔔 بدأ التفاوض (التشريه) — المشرّه: ${m ? m.name : ''}`);
-    } else if (game.phase === 'PAYOUT' || game.phase === 'GAME_OVER') {
+    } else if (game.phase === 'MADAQISH_CHOICE') {
       justRevealedCards = true;
+      for (let k = 0; k < 4; k++) {
+        setTimeout(() => playSound('deal'), k * 90);
+      }
+      const winnerName = game.pendingMadaqishChoice?.winnerName || '';
+      showTurnToast(`🃏 فرش الأوراق (مداقش) — الفائز: ${winnerName}!`);
+    } else if (game.phase === 'PAYOUT' || game.phase === 'GAME_OVER') {
+      if (lastNotifiedPhase !== 'MADAQISH_CHOICE') {
+        justRevealedCards = true;
+        if ((game.lastResults?.showdownHands || []).length > 0) {
+          for (let k = 0; k < 4; k++) {
+            setTimeout(() => playSound('deal'), k * 90);
+          }
+        }
+      }
       applyOfflineRewardsIfNeeded();
       const winners = game.lastResults ? game.lastResults.winners : [];
       const humanWon = winners.includes(myPlayerId);
@@ -721,6 +848,11 @@ function collectRoomSettings() {
     showBalances: document.getElementById('set-show-balances').checked,
     showRankingBoard: document.getElementById('set-show-ranking').checked,
     enhancedMode,
+    allowPrizeChoice: document.getElementById('set-allow-prize-choice')?.checked ?? true,
+    powerCardRevealTiming: document.getElementById('set-card-reveal-timing')?.value || 'madaqish',
+    tieRule: document.getElementById('set-tie-rule')?.value || 'win_all',
+    noChallengerRule: document.getElementById('set-no-challenger')?.value || 'win',
+    allowCancelVote: document.getElementById('set-allow-cancel-vote')?.checked ?? true,
     cardConfig: enhancedMode ? cardConfig : null,
     turnTimerSeconds: Number(document.getElementById('set-turn-timer').value) || 0,
     winTargetBalance: Number(document.getElementById('set-win-target').value) || 0,
@@ -912,18 +1044,41 @@ function openTargetPickerForCard(card) {
   });
 }
 
+function drainCinematicQueue() {
+  if (isPlayingCinematic || cinematicQueue.length === 0) return;
+  isPlayingCinematic = true;
+  const pub = cinematicQueue.shift();
+  playSound(pub.type || 'reward');
+  showCinematicCardActivation(pub);
+  setTimeout(() => {
+    isPlayingCinematic = false;
+    drainCinematicQueue();
+  }, 2950);
+}
+
 function processPowerCardEvents() {
   if (!game || !game.settings?.enhancedMode) return;
 
-  // 1. Public Card Event (Shield, Double, Sabotage, Escape, Friends) — Full 3D Cinematic Card Showcase!
-  const pub = game.lastCardEvent;
-  if (pub && pub.seq && pub.seq > lastPublicCardSeq) {
-    lastPublicCardSeq = pub.seq;
-    playSound(pub.type || 'reward');
-    showCinematicCardActivation(pub);
+  // 1. Queued Madaqish Card Events — ALL players' Power Cards appear right when Madaqish begins!
+  const batch = Array.isArray(game.madaqishCardEvents) && game.madaqishCardEvents.length > 0
+    ? game.madaqishCardEvents
+    : ((game.phase === 'MADAQISH' || game.phase === 'MADAQISH_CHOICE' || game.phase === 'PAYOUT' || game.phase === 'GAME_OVER') && game.lastCardEvent
+      ? [game.lastCardEvent]
+      : []);
+
+  let addedToQueue = false;
+  for (const pub of batch) {
+    if (!pub || !pub.seq || seenPublicSeqs.has(pub.seq)) continue;
+    seenPublicSeqs.add(pub.seq);
+    lastPublicCardSeq = Math.max(lastPublicCardSeq, pub.seq);
+    cinematicQueue.push(pub);
+    addedToQueue = true;
+  }
+  if (addedToQueue) {
+    drainCinematicQueue();
   }
 
-  // 2. Private Events (Spy win %, Spy reveal, Spied-upon alert, Card drop reward)
+  // 2. Private Events (Card drop reward, Armed confirmation, Secret Spy win %, Secret Spy reveal — target is NEVER notified!)
   const privList = isOnlineMode
     ? (game.myPrivateEvents || [])
     : ((game.privateCardEvents && game.privateCardEvents[myPlayerId]) || []);
@@ -937,6 +1092,9 @@ function processPowerCardEvents() {
       playSound('reward');
       triggerCardRewardFly(ev.card, ev.title, ev.reason);
       setTimeout(() => newlyDroppedUids.delete(ev.card.uid), 2350);
+    } else if (ev.kind === 'card_armed') {
+      playSound('turn');
+      showTurnToast(ev.title || '⚡ تم تفعيل الكرت — سيظهر للجميع عند المداقش!');
     } else if (ev.kind === 'spy_prob') {
       playSound('spy');
       const spyImg = ev.card?.img || 'assets/cards/spy_silver.png';
@@ -953,7 +1111,7 @@ function processPowerCardEvents() {
         `<button class="btn btn-primary" id="btn-close-spy">تمام</button>`
       );
       document.getElementById('btn-close-spy').addEventListener('click', closePowerModal);
-    } else if (ev.kind === 'spy_reveal' || ev.kind === 'spied_alert') {
+    } else if (ev.kind === 'spy_reveal') {
       playSound('spy');
       const spyImg = ev.card?.img || 'assets/cards/spy_gold.png';
       const spyDesc = ev.card?.desc || '';
@@ -1025,56 +1183,81 @@ function renderPowerCardsDock() {
 }
 
 function renderMadaqishPrizeChoiceIfNeeded() {
-  if (!game || game.phase !== 'MADAQISH_CHOICE' || !game.pendingMadaqishChoice) return;
+  if (!game || game.phase !== 'MADAQISH_CHOICE' || !game.pendingMadaqishChoice) {
+    clearTimeout(prizeChoiceTimer);
+    if (!game || game.phase !== 'MADAQISH_CHOICE') shownPrizeChoiceKey = '';
+    return;
+  }
   const pending = game.pendingMadaqishChoice;
   if (pending.winnerId !== myPlayerId) return;
 
-  const loserButtons = pending.losers.map(l => `
-    <button class="btn btn-warning" data-choose-loser="${l.id}">
-      🔥 أخذ فلوس ${l.name} (+${l.bet.toLocaleString()})
-    </button>
-  `).join('');
+  const choiceKey = `${game.roundNumber}-${pending.winnerId}`;
+  if (shownPrizeChoiceKey === choiceKey) return;
+  shownPrizeChoiceKey = choiceKey;
 
-  openPowerModal(
-    '🏆 فزت بالمداقش! اختر جائزتك',
-    `<p>في طور مداقش مطوّر، اختر هل تأخذ مبلغ دخولك أو مبلغ رهان الخصم الخاسر:</p>`,
-    `
-      <button class="btn btn-primary" id="btn-choose-own-prize">💰 أخذ ربحي (+${pending.ownBet.toLocaleString()})</button>
-      ${loserButtons}
-    `
-  );
+  const showModalNow = () => {
+    if (!game || game.phase !== 'MADAQISH_CHOICE' || !game.pendingMadaqishChoice) return;
+    const loserButtons = pending.losers.map(l => `
+      <button class="btn btn-warning" data-choose-loser="${l.id}">
+        🔥 أخذ فلوس ${l.name} (+${l.bet.toLocaleString()})
+      </button>
+    `).join('');
 
-  document.getElementById('btn-choose-own-prize').addEventListener('click', () => {
-    closePowerModal();
-    if (isOnlineMode) {
-      sendWs('choose_madaqish_prize', { choiceType: 'own' });
-    } else {
-      game.chooseMadaqishPrize(myPlayerId, 'own');
-      render();
-    }
-  });
+    openPowerModal(
+      '🏆 فزت بالمداقش! اختر جائزتك',
+      `<p>تم كشف الأوراق — اختر هل تأخذ مبلغ دخولك أو مبلغ رهان الخصم الخاسر:</p>`,
+      `
+        <button class="btn btn-primary" id="btn-choose-own-prize">💰 أخذ ربحي (+${pending.ownBet.toLocaleString()})</button>
+        ${loserButtons}
+      `
+    );
 
-  document.querySelectorAll('[data-choose-loser]').forEach(btn => {
-    btn.addEventListener('click', () => {
-      const loserId = btn.getAttribute('data-choose-loser');
+    document.getElementById('btn-choose-own-prize').addEventListener('click', () => {
       closePowerModal();
       if (isOnlineMode) {
-        sendWs('choose_madaqish_prize', { choiceType: 'opponent', targetLoserId: loserId });
+        sendWs('choose_madaqish_prize', { choiceType: 'own' });
       } else {
-        game.chooseMadaqishPrize(myPlayerId, 'opponent', loserId);
+        game.chooseMadaqishPrize(myPlayerId, 'own');
         render();
       }
     });
-  });
+
+    document.querySelectorAll('[data-choose-loser]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const loserId = btn.getAttribute('data-choose-loser');
+        closePowerModal();
+        if (isOnlineMode) {
+          sendWs('choose_madaqish_prize', { choiceType: 'opponent', targetLoserId: loserId });
+        } else {
+          game.chooseMadaqishPrize(myPlayerId, 'opponent', loserId);
+          render();
+        }
+      });
+    });
+  };
+
+  // Let all Madaqish cards & any queued 3D Power Card animations reveal first before popping prize modal!
+  const cardFxWait = (isPlayingCinematic ? 2700 : 0) + cinematicQueue.length * 2950;
+  const delayMs = Math.max(950, cardFxWait + 250);
+  clearTimeout(prizeChoiceTimer);
+  prizeChoiceTimer = setTimeout(showModalNow, delayMs);
 }
 
 function initOfflineGame(customSettings = {}, playerCount = 4) {
   clearTimeout(botTimer);
+  clearTimeout(offlineTurnTimeout);
+  clearTimeout(prizeChoiceTimer);
   clearDealTimers();
   isOnlineMode = false;
   offlineRewardedRound = 0;
   lastPublicCardSeq = 0;
+  seenPublicSeqs = new Set();
+  cinematicQueue = [];
+  isPlayingCinematic = false;
   seenPrivateSeqs = new Set();
+  shownPrizeChoiceKey = '';
+  lastOfflineTimerKey = null;
+  lastAutoBetKey = '';
   myPlayerId = profile ? profile.playerId : 'p0';
   lastNotifiedPhase = null;
   lastNotifiedTurn = null;
@@ -1107,47 +1290,31 @@ function getPhaseLabel(phase) {
     BETTING: 'المزايدة (لفة واحدة)',
     TASHRIYAH: 'التفاوض (التشريه)',
     MADAQISH: 'المداقش',
+    MADAQISH_CHOICE: 'المداقش (اختيار الجائزة)',
     PAYOUT: 'نهاية الجولة',
     GAME_OVER: 'انتهت اللعبة'
   };
   return map[phase] || phase;
 }
 
-function renderCard(card, hidden = false, animateReveal = false, animateDeal = false) {
+function renderCard(card, hidden = false, animateReveal = false, animateDeal = false, delaySec = 0) {
+  const delayAttr = delaySec > 0 ? ` style="animation-delay:${delaySec.toFixed(2)}s"` : '';
   if (hidden || card.hidden) {
-    return `<div class="card back ${animateDeal ? 'deal-in' : ''}">★</div>`;
+    return `<div class="card back ${animateDeal ? 'deal-in' : ''}"${delayAttr}>★</div>`;
   }
   const isRed = card.suit === '♥' || card.suit === '♦';
-  return `<div class="card ${isRed ? 'red' : ''} ${animateReveal ? 'reveal-anim' : ''} ${animateDeal ? 'deal-in' : ''}">
+  return `<div class="card ${isRed ? 'red' : ''} ${animateReveal ? 'reveal-anim' : ''} ${animateDeal ? 'deal-in' : ''}"${delayAttr}>
     <span>${card.rank}</span>
     <span>${card.suit}</span>
   </div>`;
 }
 
-function buildSeatInnerHtml(p, idx, { isCurrentTurn, isDealer, isMusharrih, isRichest, isWinner, reveal, animateReveal }) {
+function buildSeatInnerHtml(p, idx, { isCurrentTurn, isMusharrih, isWinner, reveal, animateReveal }) {
   const visibleCount = isDealing ? Math.min(dealtCardCount, p.hand.length) : p.hand.length;
   const visibleCards = p.hand.slice(0, visibleCount);
   const cardsHtml = visibleCards
     .map((c, cIdx) => renderCard(c, !reveal, animateReveal, isDealing && cIdx === visibleCount - 1))
     .join('');
-
-  let tagsHtml = '';
-  if (p.isBot && p.personaLabel) {
-    tagsHtml += `<span class="mini-tag tag-persona">${p.personaLabel}</span>`;
-  }
-  if (p.isBot && p.grudges && (p.grudges[myPlayerId] || 0) >= 3) {
-    tagsHtml += `<span class="mini-tag tag-grudge" title="حاقد عليك!">💢 حاقد</span>`;
-  }
-  if (isMusharrih) tagsHtml += `<span class="mini-tag tag-musharrih">👑 المشرّه</span>`;
-  if (isRichest) tagsHtml += `<span class="mini-tag tag-richest">💎 الأغنى</span>`;
-
-  let badges = '';
-  if (isDealer) badges += ' [الموزع]';
-  if (p.usedSecondChance) badges += ' [فرصة أخيرة]';
-  const badgesHtml = badges ? `<span class="seat-role-badge">${badges}</span>` : '';
-
-  const canEval = !isDealing && reveal && p.hand.length === 4 && !p.hand[0]?.hidden;
-  const handEvalText = canEval ? ` • ${evaluateHand(p.hand).name}` : '';
 
   const isRoundEnd = game.phase === 'PAYOUT' || game.phase === 'GAME_OVER';
   const musharrihLost = isRoundEnd &&
@@ -1171,19 +1338,33 @@ function buildSeatInnerHtml(p, idx, { isCurrentTurn, isDealer, isMusharrih, isRi
   const balanceText = (p.balanceHidden || p.balance === null)
     ? '🔒 مخفي'
     : p.balance.toLocaleString();
+  const entryText = p.eliminated
+    ? 'مُقصى'
+    : (p.suspendedRounds > 0
+      ? `موقوف (${p.suspendedRounds})`
+      : (p.folded && p.currentBet === 0 ? 'انسحب' : `دخل: ${p.currentBet.toLocaleString()}`));
+
+  const yellowBadgeHtml = (p.yellowCards || 0) >= 2
+    ? `<span class="yellow-card-badge" title="كرت أحمر — موقوف 3 جولات">🟥</span>`
+    : ((p.yellowCards || 0) === 1
+      ? `<span class="yellow-card-badge" title="كرت أصفر">🟨</span>`
+      : '');
 
   return `
     ${pillHtml}
     <div class="seat-header">
       <div class="seat-player-id">
-        <div class="avatar-circle sm">${avatarSvg}</div>
-        <span class="player-name">${p.name}${badgesHtml} ${tagsHtml}</span>
+        <div class="avatar-wrap">
+          ${isMusharrih ? '<span class="mob-crown-badge" title="المشرّه">👑</span>' : ''}
+          <div class="avatar-circle sm">${avatarSvg}</div>
+        </div>
+        <span class="player-name">${p.name}${yellowBadgeHtml}</span>
       </div>
       <span class="player-balance">${balanceText}</span>
+      <span class="mob-entry-bet">${entryText}</span>
     </div>
     <div class="player-meta">
-      <span>الرهان: ${p.currentBet.toLocaleString()}</span>
-      <span>${p.lastAction || ''}${handEvalText}</span>
+      <span>${entryText}</span>
     </div>
     <div class="cards-row">${cardsHtml}</div>
   `;
@@ -1228,7 +1409,7 @@ function renderLiveRankingBoard() {
 }
 
 function renderSeats() {
-  const showAllCards = game.phase === 'MADAQISH' || game.phase === 'PAYOUT' || game.phase === 'GAME_OVER';
+  const showAllCards = game.phase === 'MADAQISH' || game.phase === 'MADAQISH_CHOICE' || game.phase === 'PAYOUT' || game.phase === 'GAME_OVER';
   const winners = (showAllCards && game.lastResults) ? game.lastResults.winners : [];
   const richest = game.getRichestPlayer ? game.getRichestPlayer() : null;
 
@@ -1249,13 +1430,14 @@ function renderSeats() {
     const isMusharrih = game.musharrihId === p.id;
     const isRichest = richest && richest.id === p.id;
     const isWinner = winners.includes(p.id);
-    const reveal = idx === 0 || (showAllCards && !p.eliminated && !p.folded);
+    const reveal = idx === 0 || (showAllCards && !p.eliminated);
     const animateReveal = justRevealedCards && idx !== 0 && reveal;
 
     const applyClasses = (el, baseClass) => {
       el.className = `seat ${baseClass}`;
       if (isCurrentTurn) el.classList.add('active-turn');
       if (isMusharrih && !isWinner) el.classList.add('musharrih-seat');
+      if (isMusharrih) el.classList.add('is-musharrih');
       if (isWinner) el.classList.add('winner-seat');
       if (p.settled) el.classList.add('settled-seat');
       if (p.folded) el.classList.add('folded');
@@ -1515,7 +1697,8 @@ function renderTashriyahDrawer() {
 }
 
 function renderMadaqishSpreadAndResults() {
-  if (game.phase !== 'PAYOUT' && game.phase !== 'GAME_OVER') {
+  const isMadaqishActive = game.phase === 'MADAQISH' || game.phase === 'MADAQISH_CHOICE' || game.phase === 'PAYOUT' || game.phase === 'GAME_OVER';
+  if (!isMadaqishActive) {
     elMadaqishSpread.classList.add('hidden');
     elResultsPanel.classList.add('hidden');
     return;
@@ -1530,12 +1713,14 @@ function renderMadaqishSpreadAndResults() {
   const showdownHands = game.lastResults?.showdownHands || [];
   if (showdownHands.length > 0) {
     elMadaqishSpread.classList.remove('hidden');
-    elWinnerEmblem.textContent = `🏆 الفائز بالمداقش: ${winnerNames} 🎉`;
-    elSpreadGrid.innerHTML = showdownHands.map(h => `
+    elWinnerEmblem.textContent = game.phase === 'MADAQISH_CHOICE'
+      ? `🏆 الفائز بالمداقش: ${winnerNames} — يختار الجائزة...`
+      : `🏆 الفائز بالمداقش: ${winnerNames} 🎉`;
+    elSpreadGrid.innerHTML = showdownHands.map((h, hIdx) => `
       <div class="spread-hand-card ${h.isWinner ? 'spread-winner' : ''}">
         <div class="spread-player-title">${h.isWinner ? '👑 ' : ''}${h.name}</div>
         <div class="cards-row">
-          ${h.cards.map(c => renderCard(c, false, true)).join('')}
+          ${h.cards.map((c, cIdx) => renderCard(c, false, true, true, hIdx * 0.1 + cIdx * 0.06)).join('')}
         </div>
         <div class="spread-hand-name">${h.handName}</div>
       </div>
@@ -1544,6 +1729,11 @@ function renderMadaqishSpreadAndResults() {
     elMadaqishSpread.classList.remove('hidden');
     elWinnerEmblem.textContent = `🤝 تراضى الجميع بالتشريه — الفائز: ${winnerNames}`;
     elSpreadGrid.innerHTML = '';
+  }
+
+  if (game.phase === 'MADAQISH' || game.phase === 'MADAQISH_CHOICE') {
+    elResultsPanel.classList.add('hidden');
+    return;
   }
 
   elResultsPanel.classList.remove('hidden');
@@ -1583,8 +1773,11 @@ function renderControls() {
       elBetRuleHint.textContent = `للدخول لازم تزيد عن ${game.highestBet.toLocaleString()} (أقل زيادة: ${minRaise.toLocaleString()}) أو تنسحب`;
       elBetInput.min = minRaise;
       elBetInput.max = human.balance;
-      if (Number(elBetInput.value) < minRaise || Number(elBetInput.value) > human.balance) {
-        elBetInput.value = minRaise;
+      const autoDefault = Math.min(human.balance, Math.max(minRaise, game.highestBet + 1000));
+      const autoKey = `${game.roundNumber}-${game.highestBet}-${game.currentTurnIndex}`;
+      if (autoKey !== lastAutoBetKey || Number(elBetInput.value) < minRaise || Number(elBetInput.value) > human.balance) {
+        elBetInput.value = autoDefault;
+        lastAutoBetKey = autoKey;
       }
     } else {
       elBetRuleHint.textContent = `رصيدك (${human.balance.toLocaleString()}) أقل من المطلوب — لازم تدخل All-in بجميع فلوسك أو تنسحب!`;
@@ -1598,9 +1791,10 @@ function render() {
     notifyTransitions();
   }
 
-  // Trigger card-by-card deal animation & shuffle pause whenever a brand new round begins!
-  if (game.phase === 'BETTING' && game.highestBet === 0 && game.roundNumber !== lastDealtRoundNum) {
-    lastDealtRoundNum = game.roundNumber;
+  // Trigger card-by-card deal animation & shuffle pause whenever a brand new round begins (or after cancel-vote restart)!
+  const dealKey = `${game.roundNumber}-${(game.roundLog && game.roundLog[0]) || ''}`;
+  if (game.phase === 'BETTING' && game.highestBet === 0 && dealKey !== lastDealtRoundNum) {
+    lastDealtRoundNum = dealKey;
     triggerCardByCardDeal(() => {
       if (!isOnlineMode) scheduleBotTurnIfNeeded();
     });
@@ -1609,6 +1803,7 @@ function render() {
   elRoundBadge.textContent = `الجولة ${game.roundNumber}`;
   elPhaseBadge.textContent = getPhaseLabel(game.phase);
   elHighestBet.textContent = game.highestBet.toLocaleString();
+  elGameScreen.classList.toggle('phase-tashriyah', game.phase === 'TASHRIYAH');
   updateTurnTimerDisplay();
 
   const showBalances = game.settings?.showBalances !== false || game.phase === 'GAME_OVER';
@@ -1642,7 +1837,39 @@ function render() {
 
   elRoundLog.innerHTML = game.roundLog.slice(-6).map(line => `<div>• ${line}</div>`).join('');
   elRoundLog.scrollTop = elRoundLog.scrollHeight;
+  applyLogVisibility();
 
+  // Show Leader Kick & Admin Punish (Yellow Card) buttons during gameplay
+  const isLeader = isOnlineMode ? (onlineHost === myPlayerId) : true;
+  const hasActiveTargets = game.players.some(p => p.id !== myPlayerId && !p.eliminated);
+  if (elBtnHostKickMenu) {
+    elBtnHostKickMenu.classList.toggle('hidden', !(isLeader && hasActiveTargets));
+  }
+  if (elBtnHostPunishMenu) {
+    elBtnHostPunishMenu.classList.toggle('hidden', !(isLeader && hasActiveTargets));
+  }
+
+  // Show Round Cancel Vote button when enabled in settings (allowed during play AND after Madaqish!)
+  if (elBtnVoteCancel) {
+    const me = game.players.find(p => p.id === myPlayerId);
+    const canVotePhase = game.phase === 'BETTING' || game.phase === 'TASHRIYAH' || game.phase === 'MADAQISH_CHOICE' || game.phase === 'PAYOUT';
+    const allowVote = game.settings?.allowCancelVote !== false && canVotePhase && me && !me.eliminated && !isDealing;
+    elBtnVoteCancel.classList.toggle('hidden', !allowVote);
+    if (allowVote) {
+      const votes = game.cancelVotes || [];
+      const req = isOnlineMode
+        ? (game.cancelVotesRequired || 1)
+        : Math.max(1, Math.floor(game.players.filter(p => !p.eliminated && !p.isBot).length / 2) + 1);
+      const votedByMe = votes.includes(myPlayerId);
+      elBtnVoteCancel.textContent = votedByMe
+        ? `🗳️ صوّتّ (${votes.length}/${req})`
+        : (votes.length > 0 ? `🗳️ إلغاء (${votes.length}/${req})` : '🗳️ إلغاء الجولة');
+      elBtnVoteCancel.classList.toggle('btn-warning', votedByMe || votes.length > 0);
+      elBtnVoteCancel.classList.toggle('btn-secondary', !votedByMe && votes.length === 0);
+    }
+  }
+
+  scheduleOfflineTurnTimeout();
   renderSeats();
   renderLiveRankingBoard();
   renderPowerCardsDock();
@@ -1651,7 +1878,38 @@ function render() {
   renderControls();
   processPowerCardEvents();
   renderMadaqishPrizeChoiceIfNeeded();
+  processYellowCardEvent();
   saveOfflineGameState();
+}
+
+function processYellowCardEvent() {
+  if (!game || !game.lastYellowCardEvent) return;
+  const ev = game.lastYellowCardEvent;
+  if (!ev.seq || ev.seq <= lastYellowCardSeq) return;
+  lastYellowCardSeq = ev.seq;
+
+  playSound('whistle');
+  const stage = document.getElementById('yellow-card-stage');
+  const actorEl = document.getElementById('yellow-card-actor');
+  const detailEl = document.getElementById('yellow-card-detail');
+  if (!stage || !actorEl || !detailEl) return;
+
+  const isRed = Boolean(ev.isRed || ev.count >= 2);
+  const boxEl = stage.querySelector('.yellow-card-box');
+  if (boxEl) boxEl.classList.toggle('is-red-card', isRed);
+
+  actorEl.innerHTML = `
+    <span class="avatar-circle sm">${getAvatarSvg(ev.targetAvatar || 'av1')}</span>
+    <span>${isRed ? '🟥 كرت أحمر على' : '🟨 كرت أصفر على'} ${ev.targetName}</span>
+  `;
+  detailEl.textContent = ev.detail || '';
+
+  clearTimeout(yellowCardTimer);
+  stage.classList.remove('hidden');
+  // Whistle plays first (~450ms), then card pops smoothly on screen!
+  yellowCardTimer = setTimeout(() => {
+    stage.classList.add('hidden');
+  }, 3100);
 }
 
 function scheduleBotTurnIfNeeded() {
@@ -1661,31 +1919,31 @@ function scheduleBotTurnIfNeeded() {
   if (game.phase === 'BETTING') {
     const current = game.players[game.currentTurnIndex];
     if (current && current.isBot) {
+      const sec = Number(game.settings?.turnTimerSeconds || 0);
+      const baseDelay = sec > 0 ? Math.min(1350, Math.max(650, sec * 1000 - 500)) : 950;
       botTimer = setTimeout(() => {
-        if (maybeBotUsePowerCard(game, current)) {
-          render();
-          botTimer = setTimeout(() => scheduleBotTurnIfNeeded(), 1800);
-          return;
+        maybeBotUsePowerCard(game, current);
+        if (game.phase === 'BETTING' && game.players[game.currentTurnIndex]?.id === current.id) {
+          const seatIdx = game.currentTurnIndex;
+          const decision = decideBotBet(game, current);
+          game.placeBet(current.id, decision.action, decision.amount || 0);
+          if (decision.flavor && current.lastAction) {
+            current.lastAction = `${current.lastAction} • ${decision.flavor}`;
+          }
+          playSound('bet');
+          showSeatPop(seatIdx, current.lastAction);
         }
-        const seatIdx = game.currentTurnIndex;
-        const decision = decideBotBet(game, current);
-        game.placeBet(current.id, decision.action, decision.amount || 0);
-        if (decision.flavor && current.lastAction) {
-          current.lastAction = `${current.lastAction} • ${decision.flavor}`;
-        }
-        playSound('bet');
-        showSeatPop(seatIdx, current.lastAction);
         render();
         scheduleBotTurnIfNeeded();
-      }, 950);
+      }, baseDelay);
     }
   } else if (game.phase === 'TASHRIYAH') {
     botTimer = setTimeout(() => {
-      // 1. Bots smartly activate earned Power Cards (with pause for cinematic showcase!)
+      // 1. Bots smartly arm earned Power Cards (revealed when Madaqish begins!)
       for (const p of game.getInRoundPlayers()) {
         if (p.isBot && maybeBotUsePowerCard(game, p)) {
           render();
-          botTimer = setTimeout(() => scheduleBotTurnIfNeeded(), 2700);
+          botTimer = setTimeout(() => scheduleBotTurnIfNeeded(), 550);
           return;
         }
       }
@@ -1784,8 +2042,141 @@ function scheduleBotTurnIfNeeded() {
 // --- Event Listeners ---
 elBtnSound.addEventListener('click', () => {
   soundEnabled = !soundEnabled;
-  elBtnSound.textContent = soundEnabled ? '🔊 الصوت: شغال' : '🔇 الصوت: صامت';
+  elBtnSound.textContent = soundEnabled ? '🔊 الصوت' : '🔇 صامت';
 });
+
+if (elBtnToggleLog) {
+  elBtnToggleLog.addEventListener('click', () => {
+    isLogHidden = !isLogHidden;
+    try { localStorage.setItem(LOG_HIDDEN_KEY, isLogHidden ? '1' : '0'); } catch { /* ignore */ }
+    applyLogVisibility();
+  });
+}
+
+function openHostKickModal() {
+  if (!game) return;
+  const kickables = game.players.filter(p => p.id !== myPlayerId && !p.eliminated);
+  if (kickables.length === 0) {
+    alert('لا يوجد لاعبون يمكن طردهم حالياً');
+    return;
+  }
+  const listHtml = `
+    <p style="color:#d7c7b2;font-size:0.82rem;">اختر اللاعب لطرده فوراً من الجلسة:</p>
+    <div class="target-btn-list">
+      ${kickables.map(c => `
+        <div class="target-pick-btn" style="cursor:default;">
+          <span style="display:flex;align-items:center;gap:8px;min-width:0;">
+            <span class="avatar-circle sm">${getAvatarSvg(c.avatar || 'av1')}</span>
+            <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${c.name}${c.isBot ? ' (بوت)' : ''}</span>
+          </span>
+          <button type="button" class="btn btn-danger btn-xs" data-kick-ingame="${c.id}">🚫 طرد</button>
+        </div>
+      `).join('')}
+    </div>
+  `;
+  openPowerModal(
+    '🚫 طرد لاعب من الجلسة',
+    listHtml,
+    `<button class="btn btn-secondary" id="btn-close-kick-modal">إغلاق</button>`
+  );
+  document.getElementById('btn-close-kick-modal').addEventListener('click', closePowerModal);
+  document.querySelectorAll('[data-kick-ingame]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const targetId = btn.getAttribute('data-kick-ingame');
+      closePowerModal();
+      if (isOnlineMode) {
+        sendWs('kick_player', { targetId });
+      } else {
+        const res = game.kickPlayer(targetId);
+        if (!res.ok) {
+          alert(res.error);
+          return;
+        }
+        render();
+        scheduleBotTurnIfNeeded();
+      }
+    });
+  });
+}
+
+if (elBtnHostKickMenu) {
+  elBtnHostKickMenu.addEventListener('click', openHostKickModal);
+}
+
+function openHostPunishModal() {
+  if (!game) return;
+  const targets = game.players.filter(p => p.id !== myPlayerId && !p.eliminated);
+  if (targets.length === 0) {
+    alert('لا يوجد لاعبون متاحون حالياً');
+    return;
+  }
+  const listHtml = `
+    <p style="color:#d7c7b2;font-size:0.8rem;">الكرت الأول: يسحب كرت قوى (أو القادم لاحقاً) ويزول بعد 10 جولات. الكرت الثاني خلال أقل من 10 جولات: كرت أحمر يسحب كل الكروت ويمنع 3 جولات:</p>
+    <div class="target-btn-list">
+      ${targets.map(c => `
+        <div class="target-pick-btn" style="cursor:default;">
+          <span style="display:flex;align-items:center;gap:8px;min-width:0;">
+            <span class="avatar-circle sm">${getAvatarSvg(c.avatar || 'av1')}</span>
+            <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${c.name} ${c.yellowCards >= 2 ? '🟥' : (c.yellowCards === 1 ? '🟨' : '')}</span>
+          </span>
+          <button type="button" class="btn ${c.yellowCards >= 1 ? 'btn-danger' : 'btn-warning'} btn-xs" data-punish-yellow="${c.id}">${c.yellowCards >= 1 ? '🟥 كرت أحمر' : '🟨 كرت أصفر'}</button>
+        </div>
+      `).join('')}
+    </div>
+  `;
+  openPowerModal(
+    '🟨 معاقبة: كرت أصفر',
+    listHtml,
+    `<button class="btn btn-secondary" id="btn-close-punish-modal">إغلاق</button>`
+  );
+  document.getElementById('btn-close-punish-modal').addEventListener('click', closePowerModal);
+  document.querySelectorAll('[data-punish-yellow]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const targetId = btn.getAttribute('data-punish-yellow');
+      closePowerModal();
+      if (isOnlineMode) {
+        sendWs('issue_yellow_card', { targetId });
+      } else {
+        const res = game.issueYellowCard(targetId);
+        if (!res.ok) {
+          alert(res.error);
+          return;
+        }
+        render();
+      }
+    });
+  });
+}
+
+if (elBtnHostPunishMenu) {
+  elBtnHostPunishMenu.addEventListener('click', openHostPunishModal);
+}
+
+if (elBtnVoteCancel) {
+  elBtnVoteCancel.addEventListener('click', () => {
+    if (!game) return;
+    if (isOnlineMode) {
+      sendWs('vote_cancel_round');
+      return;
+    }
+    const res = game.voteCancelRound(myPlayerId);
+    if (!res.ok) {
+      alert(res.error);
+      return;
+    }
+    if (res.cancelled) {
+      clearTimeout(botTimer);
+      clearTimeout(offlineTurnTimeout);
+      lastDealtRoundNum = 0;
+      lastNotifiedPhase = null;
+      lastNotifiedTurn = null;
+      draftOfferAmounts = {};
+      showTurnToast('🗳️ تم إلغاء الجولة وإرجاع كل شيء لقبلها!');
+    }
+    render();
+    scheduleBotTurnIfNeeded();
+  });
+}
 
 document.getElementById('btn-open-menu').addEventListener('click', () => {
   clearTimeout(botTimer);
@@ -2010,6 +2401,16 @@ document.getElementById('btn-step-up').addEventListener('click', () => {
   elBetInput.value = Math.min(maxVal, Number(elBetInput.value) + step);
 });
 
+document.getElementById('btn-step-up-5k')?.addEventListener('click', () => {
+  const maxVal = game.players[0].balance;
+  elBetInput.value = Math.min(maxVal, Number(elBetInput.value) + 5000);
+});
+
+document.getElementById('btn-step-up-10k')?.addEventListener('click', () => {
+  const maxVal = game.players[0].balance;
+  elBetInput.value = Math.min(maxVal, Number(elBetInput.value) + 10000);
+});
+
 document.getElementById('btn-bet').addEventListener('click', () => {
   const val = Number(elBetInput.value);
   if (isOnlineMode) {
@@ -2095,6 +2496,7 @@ document.getElementById('btn-next-round').addEventListener('click', () => {
 });
 
 // --- Boot: Auto-Load Session & Rejoin Active Game on Refresh ---
+applyLogVisibility();
 renderAvatarPicker();
 renderCardConfigEditor();
 if (profile) {
